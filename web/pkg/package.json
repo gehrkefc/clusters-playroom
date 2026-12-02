@@ -1,0 +1,15 @@
+{
+  "name": "clusters-playroom",
+  "type": "module",
+  "version": "0.1.0",
+  "files": [
+    "clusters_playroom_bg.wasm",
+    "clusters_playroom.js",
+    "clusters_playroom.d.ts"
+  ],
+  "main": "clusters_playroom.js",
+  "types": "clusters_playroom.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

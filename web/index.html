@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cluster's Playroom — Geeko's Kubernetes Adventure</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- TITLE / STAR WARS OPENING CRAWL SCREEN -->
+    <section id="title-screen" class="screen">
+      <div class="title-card crawl-card">
+        <div class="title-top-row">
+          <div class="title-badges">
+            <span class="badge-suse">SUSE</span>
+            <span class="badge-rancher">RANCHER</span>
+            <span class="badge-wasm">RUST + WASM</span>
+          </div>
+          <label class="lang-picker-box">
+            <span id="lang-label-title">Language:</span>
+            <select id="lang-select-title" class="lang-select lang-select-hero" aria-label="Language"></select>
+          </label>
+        </div>
+
+        <div class="crawl-header-row">
+          <img src="assets/characters/geeko_portrait.png" alt="Geeko Hero Portrait" class="title-portrait" />
+          <div>
+            <p id="crawl-pre" class="crawl-pre">A long time ago, in a production cluster far, far away... (last Friday at 4:59 PM)</p>
+            <h1 class="game-title starwars-title">CLUSTER'S PLAYROOM</h1>
+          </div>
+        </div>
+
+        <div class="crawl-viewport">
+          <div class="crawl-fade-top"></div>
+          <div class="crawl-stage">
+            <div class="crawl-content">
+              <p id="crawl-ep" class="crawl-ep">EPISODE --force</p>
+              <p id="crawl-sub" class="crawl-sub">THE GREAT kubectl delete</p>
+              <p id="crawl-p1">It is a period of total production panic. An overly confident intern tried to "clean up one stuck test pod" and accidentally ran:</p>
+              <p class="crawl-cmd">$ kubectl delete --all --all-namespaces</p>
+              <p id="crawl-p2">In 0.4 seconds, every Pod, Deployment, Service, Ingress, and PersistentVolume vanished into the cloud void. Slack is on fire. PagerDuty is playing heavy metal.</p>
+              <p id="crawl-p3">Only <strong>GEEKO</strong>—SUSE's bravest chameleon in a tiny Rancher cowboy hat—survived inside <strong>Control Plane Plaza</strong>.</p>
+              <p id="crawl-p4">Your mission: journey across 4 Cloud Native Worlds, learn how real Kubernetes components actually work together, rescue lost relics for the <strong>etcd Museum</strong>, and rebuild the Living Architecture before Monday morning standup!</p>
+            </div>
+          </div>
+        </div>
+
+        <button id="btn-enter-plaza" class="btn btn-green btn-lg">Enter Control Plane Plaza [Space / Enter]</button>
+      </div>
+    </section>
+
+    <!-- UNIFIED GAME & WALKABLE CONTROL PLANE PLAZA SCREEN -->
+    <section id="game-screen" class="screen hidden topbar-collapsed">
+      <div class="topbar-shell">
+        <button id="btn-toggle-topbar" class="btn btn-collapse" title="Collapse/Expand Controls [Tab]">&#9660; Menu [Tab]</button>
+        <header id="game-topbar" class="topbar hidden">
+          <div class="brand">
+            <span class="badge-suse">SUSE</span>
+            <button id="btn-back-plaza" class="btn hidden">&larr; Plaza [Esc]</button>
+            <span id="hud-level">Control Plane Plaza</span>
+          </div>
+          <div class="hud-inline">
+            <span id="hub-progress" class="pill">0/4 Restored</span>
+            <span id="hud-ability" class="pill">Geeko</span>
+            <span id="hud-boss" class="pill pill-boss hidden">Boss HP: 5/5</span>
+            <button id="btn-map" class="btn">Cluster Map [M]</button>
+            <button id="btn-museum" class="btn">etcd Museum (<span id="museum-count">0</span>/5)</button>
+            <button id="btn-restart" class="btn hidden">Restart [R]</button>
+            <button id="btn-mute" class="btn">Sound: ON</button>
+            <button id="btn-reset" class="btn btn-danger">Delete All Progress</button>
+            <select id="lang-select-hud" class="lang-select" aria-label="Language"></select>
+          </div>
+        </header>
+      </div>
+
+      <main class="stage-wrap">
+        <canvas id="game-canvas" width="960" height="540"></canvas>
+        <div id="tooltip-banner" class="tooltip hidden"></div>
+        <div id="dialogue-box" class="dialogue hidden">
+          <div class="dialogue-row">
+            <img id="dialogue-portrait" src="assets/characters/geeko_portrait.png" alt="Speaker" class="dialogue-portrait" />
+            <div class="dialogue-content">
+              <div id="dialogue-speaker" class="dialogue-speaker"></div>
+              <div id="dialogue-text" class="dialogue-text"></div>
+              <ul id="dialogue-bullets" class="dialogue-bullets hidden"></ul>
+              <div id="dialogue-cmd" class="dialogue-cmd hidden"></div>
+            </div>
+          </div>
+          <button id="dialogue-close" class="btn btn-green">Continue</button>
+        </div>
+
+        <div id="rancher-zoom-frame" class="rancher-frame hidden">
+          <div class="rancher-bar">
+            <span class="badge-rancher">RANCHER MULTI-CLUSTER MANAGER</span>
+            <span id="rancher-zoom-sub">Zooming out from Production-US to Multi-Cluster Fleet...</span>
+          </div>
+          <div class="rancher-clusters">
+            <div class="cluster-mini active-prod">
+              <div class="mini-title">Cluster: Production-US</div>
+              <div id="rancher-prod-status" class="mini-status">100% HEALTHY (Restored by Geeko)</div>
+              <div id="rancher-prod-nodes" class="mini-nodes">Control Plane + 2 Nodes</div>
+            </div>
+            <div class="cluster-mini">
+              <div class="mini-title">Cluster: AWS-EU</div>
+              <div id="rancher-eu-status" class="mini-status warn">UNDER TRAFFIC SPIKE</div>
+              <div class="mini-nodes">EKS Managed Nodes</div>
+            </div>
+            <div class="cluster-mini">
+              <div class="mini-title">Cluster: Edge-IoT</div>
+              <div id="rancher-edge-status" class="mini-status warn">UNDER TRAFFIC SPIKE</div>
+              <div class="mini-nodes">K3s Lightweight Nodes</div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <footer class="hub-footer">
+        <span id="footer-controls-text">A/D or Arrows = Move | Space/W/Up = Jump | F/Shift = +32Mi Bolt | E = Interact | M = Cluster Map | Esc = Plaza</span>
+        <div class="footer-actions">
+          <button id="btn-demo-mode" class="btn-link">Demo Mode: Unlock All</button>
+        </div>
+      </footer>
+    </section>
+
+    <!-- LIVING ARCHITECTURE MAP MODAL -->
+    <div id="map-modal" class="modal hidden">
+      <div class="modal-card map-modal-card">
+        <div class="modal-head">
+          <div>
+            <h2 id="map-modal-title">Living Kubernetes Architecture Diagram</h2>
+            <span id="cluster-status-badge" class="status-offline">CLUSTER STATUS: OFFLINE</span>
+          </div>
+          <button id="btn-close-map" class="btn">Close [M]</button>
+        </div>
+        <div id="diagram-container" class="diagram-card">
+          <svg id="k8s-diagram" viewBox="0 0 960 390" xmlns="http://www.w3.org/2000/svg"></svg>
+        </div>
+        <div class="world-grid">
+          <button class="world-card" data-world="pod-springs">
+            <img src="assets/levels/bg_world1_pod_springs.png" alt="Pod Springs" class="world-thumb" />
+            <span class="world-num">WORLD 1</span>
+            <strong>Pod Springs</strong>
+            <span class="world-state" id="state-pod-springs">OFFLINE</span>
+          </button>
+          <button class="world-card" data-world="deployment-speedway">
+            <img src="assets/levels/bg_world2_deployment_speedway.png" alt="Deployment Speedway" class="world-thumb" />
+            <span class="world-num">WORLD 2</span>
+            <strong>Deployment Speedway</strong>
+            <span class="world-state" id="state-deployment-speedway">OFFLINE</span>
+          </button>
+          <button class="world-card" data-world="ingress-highway">
+            <img src="assets/levels/bg_world3_ingress_highway.png" alt="Ingress Highway" class="world-thumb" />
+            <span class="world-num">WORLD 3</span>
+            <strong>Ingress Highway</strong>
+            <span class="world-state" id="state-ingress-highway">OFFLINE</span>
+          </button>
+          <button class="world-card" data-world="persistent-caverns">
+            <img src="assets/levels/bg_world4_persistent_caverns.png" alt="Persistent Caverns" class="world-thumb" />
+            <span class="world-num">WORLD 4</span>
+            <strong>Persistent Caverns</strong>
+            <span class="world-state" id="state-persistent-caverns">OFFLINE</span>
+          </button>
+        </div>
+        <div id="finale-cta-wrap" class="finale-wrap hidden">
+          <button id="btn-launch-finale" class="btn btn-finale">
+            Launch Rancher Frontier (Multi-Cluster Finale!)
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ETCD MUSEUM MODAL -->
+    <div id="museum-modal" class="modal hidden">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h2 id="museum-modal-title">etcd Museum — Cloud Native Artifacts</h2>
+          <button id="btn-close-museum" class="btn">Close</button>
+        </div>
+        <div id="museum-grid" class="museum-grid"></div>
+      </div>
+    </div>
+
+    <!-- STAGE BRIEFING MODAL -->
+    <div id="briefing-modal" class="modal hidden">
+      <div class="modal-card briefing-card">
+        <div class="briefing-hero">
+          <img id="briefing-bg" src="assets/levels/bg_world1_pod_springs.png" alt="Stage preview" class="briefing-bg" />
+          <div class="briefing-hero-overlay">
+            <span id="briefing-badge" class="badge-suse">WORLD 1</span>
+            <h2 id="briefing-title">Pod Springs</h2>
+          </div>
+        </div>
+
+        <div class="briefing-sections">
+          <div class="briefing-box funny">
+            <div id="briefing-label-funny" class="briefing-label">THE SITUATION</div>
+            <p id="briefing-funny"></p>
+          </div>
+          <div class="briefing-box real">
+            <div id="briefing-label-real" class="briefing-label">REAL KUBERNETES CONCEPT</div>
+            <p id="briefing-k8s"></p>
+            <div id="briefing-pod-diagram" class="pod-diagram hidden">
+              <div class="pd-title" id="pd-title">HOW A POD FITS INSIDE A WORKER NODE</div>
+              <div class="pd-layout">
+                <div class="pd-service">
+                  <span class="pd-tag blue">Service (ClusterIP)</span>
+                  <small id="pd-svc-sub">Stable IP &rarr;</small>
+                </div>
+                <div class="pd-arrow">&rarr;</div>
+                <div class="pd-node">
+                  <div class="pd-node-head">
+                    <span class="pd-tag slate">Worker Node</span>
+                    <span class="pd-chip">Kubelet</span>
+                    <span class="pd-chip">kube-proxy</span>
+                  </div>
+                  <div class="pd-pod">
+                    <div class="pd-pod-head">
+                      <img src="assets/characters/pod_healthy.png" alt="Pod" class="pd-mini-icon" />
+                      <span class="pd-tag green">Pod (10.244.1.4)</span>
+                      <small id="pd-pod-sub">Ephemeral Wrapper</small>
+                    </div>
+                    <div class="pd-pod-inner">
+                      <div class="pd-box container">
+                        <img src="assets/effects/icon_container_image.png" alt="Container" class="pd-mini-icon" />
+                        <div>
+                          <strong>Container</strong>
+                          <small>app:latest</small>
+                        </div>
+                      </div>
+                      <div class="pd-box config">
+                        <img src="assets/effects/icon_env_config.png" alt="ConfigMap" class="pd-mini-icon" />
+                        <div>
+                          <strong>ConfigMap</strong>
+                          <small>ENV: PORT=8080</small>
+                        </div>
+                      </div>
+                      <div class="pd-box secret">
+                        <span class="pd-key-glyph">&#128273;</span>
+                        <div>
+                          <strong>Secret</strong>
+                          <small>*** Key / Token</small>
+                        </div>
+                      </div>
+                      <div class="pd-box volume">
+                        <span class="pd-key-glyph">&#128190;</span>
+                        <div>
+                          <strong>Volume</strong>
+                          <small>emptyDir / PV</small>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div id="briefing-deploy-diagram" class="pod-diagram hidden">
+              <div class="pd-title" id="dd-title">HOW A DEPLOYMENT KEEPS replicas: 3</div>
+              <div class="pd-layout">
+                <div class="pd-service dd-desired">
+                  <span class="pd-tag blue">Deployment</span>
+                  <strong>speedway-web</strong>
+                  <small id="dd-deploy-sub">Desired: replicas: 3</small>
+                  <span class="pd-chip">Controller Mgr</span>
+                  <span class="pd-chip">RollingUpdate</span>
+                </div>
+                <div class="pd-arrow">&rarr;</div>
+                <div class="pd-node dd-rs">
+                  <div class="pd-node-head">
+                    <span class="pd-tag slate">ReplicaSet</span>
+                    <span class="pd-chip">current 3/3</span>
+                    <span class="pd-chip" id="dd-heal">self-heal</span>
+                  </div>
+                  <small id="dd-rs-sub" class="dd-sub">Owns the Pods. One crash, one new clone.</small>
+                  <div class="dd-pods">
+                    <div class="dd-pod">
+                      <img src="assets/characters/pod_healthy.png" alt="Pod" class="pd-mini-icon" />
+                      <div>
+                        <strong>Pod</strong>
+                        <small>app:v2</small>
+                      </div>
+                      <span class="dd-pill ok" id="dd-run-1">Running</span>
+                    </div>
+                    <div class="dd-pod">
+                      <img src="assets/characters/pod_healthy.png" alt="Pod" class="pd-mini-icon" />
+                      <div>
+                        <strong>Pod</strong>
+                        <small>app:v2</small>
+                      </div>
+                      <span class="dd-pill ok" id="dd-run-2">Running</span>
+                    </div>
+                    <div class="dd-pod rolling">
+                      <img src="assets/characters/pod_applying.png" alt="Pod rolling update" class="pd-mini-icon" />
+                      <div>
+                        <strong>Pod</strong>
+                        <small>app:v1 &rarr; v2</small>
+                      </div>
+                      <span class="dd-pill roll" id="dd-roll">Replacing</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="briefing-box mission">
+            <div id="briefing-label-mission" class="briefing-label">YOUR MISSION</div>
+            <p id="briefing-mission"></p>
+          </div>
+        </div>
+
+        <div class="briefing-footer">
+          <img src="assets/characters/geeko_portrait.png" alt="Geeko" class="briefing-geeko" />
+          <button id="btn-start-stage" class="btn btn-green btn-lg">Deploy Geeko! [Enter]</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- REAL-WORLD KUBERNETES YAML DIFF MODAL (OOMKilled / CrashLoopBackOff) -->
+    <div id="yaml-modal" class="modal hidden">
+      <div class="modal-card yaml-modal-card">
+        <div class="modal-head">
+          <h2 id="yaml-title">OOMKilled (Exit Code 137)</h2>
+          <span id="yaml-badge" class="badge-suse">REAL K8S FIX</span>
+        </div>
+        <p id="yaml-explain" class="yaml-explain"></p>
+        <div id="yaml-pod-diagram" class="pod-diagram hidden">
+          <div class="pd-title" id="yaml-pd-title">HOW IT FITS INSIDE A POD</div>
+          <div class="pd-layout">
+            <div class="pd-service">
+              <span class="pd-tag blue">Service (ClusterIP)</span>
+              <small id="yaml-pd-svc-sub">Routes traffic &rarr;</small>
+            </div>
+            <div class="pd-arrow">&rarr;</div>
+            <div class="pd-node">
+              <div class="pd-node-head">
+                <span class="pd-tag slate">Worker Node</span>
+                <span class="pd-chip">Kubelet</span>
+                <span class="pd-chip">kube-proxy</span>
+              </div>
+              <div class="pd-pod">
+                <div class="pd-pod-head">
+                  <img src="assets/characters/pod_healthy.png" alt="Pod" class="pd-mini-icon" />
+                  <span class="pd-tag green">Pod (10.244.1.4)</span>
+                  <small id="yaml-pd-pod-sub">Ephemeral Wrapper</small>
+                </div>
+                <div class="pd-pod-inner">
+                  <div class="pd-box container">
+                    <img src="assets/effects/icon_container_image.png" alt="Container" class="pd-mini-icon" />
+                    <div>
+                      <strong>Container</strong>
+                      <small>app:latest</small>
+                    </div>
+                  </div>
+                  <div class="pd-box config">
+                    <img src="assets/effects/icon_env_config.png" alt="ConfigMap" class="pd-mini-icon" />
+                    <div>
+                      <strong>ConfigMap</strong>
+                      <small>ENV: PORT=8080</small>
+                    </div>
+                  </div>
+                  <div class="pd-box secret">
+                    <span class="pd-key-glyph">&#128273;</span>
+                    <div>
+                      <strong>Secret</strong>
+                      <small>*** Key / Token</small>
+                    </div>
+                  </div>
+                  <div class="pd-box volume">
+                    <span class="pd-key-glyph">&#128190;</span>
+                    <div>
+                      <strong>Volume</strong>
+                      <small>emptyDir / PV</small>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <pre id="yaml-diff" class="yaml-diff"></pre>
+        <div id="yaml-cmd" class="yaml-cmd"></div>
+        <button id="btn-close-yaml" class="btn btn-green btn-lg">Got it! [Enter]</button>
+      </div>
+    </div>
+
+    <!-- SECRET RELIC DISCOVERED MODAL -->
+    <div id="secret-modal" class="modal hidden">
+      <div class="modal-card secret-card">
+        <span id="secret-badge" class="badge-suse">INVISIBLE SECRET FOUND!</span>
+        <img id="secret-img" src="assets/levels/artifact_yaml_linter.png" alt="Secret Relic" class="secret-img" />
+        <h2 id="secret-title">Golden YAML Linter</h2>
+        <p id="secret-lore" class="yaml-explain"></p>
+        <button id="btn-close-secret" class="btn btn-green btn-lg">Awesome! [Enter]</button>
+      </div>
+    </div>
+
+    <!-- VICTORY MODAL -->
+    <div id="victory-modal" class="modal hidden">
+      <div class="modal-card victory-card">
+        <span id="victory-badge" class="badge-suse">CLUSTER FLEET SAVED!</span>
+        <h2 id="victory-title">Rancher Frontier Victory!</h2>
+        <p id="victory-desc">Geeko restored the Production cluster and defended all 3 Rancher clusters against The Traffic Spike!</p>
+        <div id="victory-stats" class="victory-stats"></div>
+        <button id="btn-victory-plaza" class="btn btn-green btn-lg">Return to Control Plane Plaza</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>
