@@ -58,14 +58,30 @@ impl AudioSynth {
             Sfx::Spring => self.tone(ctx, OscillatorType::Triangle, 280.0, 860.0, now, 0.18, 0.12),
             Sfx::PodEnter => {
                 self.tone(ctx, OscillatorType::Sine, 440.0, 554.0, now, 0.09, 0.09);
-                self.tone(ctx, OscillatorType::Sine, 659.0, 880.0, now + 0.07, 0.12, 0.09);
+                self.tone(
+                    ctx,
+                    OscillatorType::Sine,
+                    659.0,
+                    880.0,
+                    now + 0.07,
+                    0.12,
+                    0.09,
+                );
             }
             Sfx::PodBreak => {
                 self.tone(ctx, OscillatorType::Sawtooth, 380.0, 95.0, now, 0.22, 0.12);
             }
             Sfx::Collect => {
                 self.tone(ctx, OscillatorType::Square, 660.0, 660.0, now, 0.07, 0.08);
-                self.tone(ctx, OscillatorType::Square, 990.0, 1020.0, now + 0.07, 0.14, 0.09);
+                self.tone(
+                    ctx,
+                    OscillatorType::Square,
+                    990.0,
+                    1020.0,
+                    now + 0.07,
+                    0.14,
+                    0.09,
+                );
             }
             Sfx::Hurt => {
                 self.tone(ctx, OscillatorType::Sawtooth, 190.0, 75.0, now, 0.18, 0.12);
@@ -108,7 +124,10 @@ impl AudioSynth {
         let freq = osc.frequency();
         let _ = freq.set_value_at_time(freq_start as f32, start_time);
         if (freq_start - freq_end).abs() > 1.0 {
-            let _ = freq.exponential_ramp_to_value_at_time(freq_end.max(20.0) as f32, start_time + duration);
+            let _ = freq.exponential_ramp_to_value_at_time(
+                freq_end.max(20.0) as f32,
+                start_time + duration,
+            );
         }
 
         let g = gain.gain();

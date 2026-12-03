@@ -70,7 +70,7 @@ const STAGE_BRIEFINGS = {
     k8s:
       'Deployments and ReplicaSets continuously compare Current State vs. Desired State (replicas: 3). If a Pod crashes, the Control Plane self-heals by launching a new clone. Rolling Updates upgrade Pods from v1 to v2 with zero downtime!',
     mission:
-      'Hit the ReplicaSet Pad (replicas: 3), guide all 3 Geekos onto the 3 Pressure Plates simultaneously, and sprint across the live v1 -> v2 Rolling Update wave!',
+      'Fix the 3 broken Pods, fly each Running Pod up to the Deployment crate in the sky (replicas: 3). Grab the Rocket once at the start and hold Jump to fly. When the GAS bar empties you fall, but you keep the Rocket — wait for it to refill. Survive the self-heal, then sprint the v1 -> v2 Rolling Update!',
   },
   'ingress-highway': {
     badge: 'WORLD 3 — SERVICES & INGRESS',
@@ -207,6 +207,8 @@ const GAME_IMAGES = {
   fx_toxic_fog: 'assets/effects/fx_toxic_fog.png',
   fx_hazard_spikes: 'assets/effects/fx_hazard_spikes.png',
   door_metal_gate: 'assets/effects/door_metal_gate.png',
+  deploy_idle: 'assets/effects/deploy_idle.png',
+  deploy_active: 'assets/effects/deploy_active.png',
   tiles_world: 'assets/levels/tiles_world.png',
   pod_healthy: 'assets/characters/pod_healthy.png',
   pod_applying: 'assets/characters/pod_applying.png',

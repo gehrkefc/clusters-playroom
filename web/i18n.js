@@ -86,7 +86,7 @@ export const TRANSLATIONS = {
         title: 'Deployment Speedway',
         funny: 'Running 1 Pod in production works great... right until someone reboots a node or looks at the server funny.',
         k8s: 'Deployments and ReplicaSets continuously compare Current State vs. Desired State (replicas: 3). If a Pod crashes, the Control Plane self-heals by launching a new clone. Rolling Updates upgrade Pods from v1 to v2 with zero downtime!',
-        mission: 'Hit the ReplicaSet Pad (replicas: 3), guide all 3 Geekos onto the 3 Pressure Plates simultaneously, and sprint across the live v1 -> v2 Rolling Update wave!',
+        mission: 'Fix the 3 broken Pods, fly each Running Pod up to the Deployment crate in the sky (replicas: 3). Grab the Rocket once at the start and hold Jump to fly. When the GAS bar empties you fall, but you keep the Rocket — wait for it to refill. Survive the self-heal, then sprint the v1 -> v2 Rolling Update!',
       },
       'ingress-highway': {
         badge: 'WORLD 3 — SERVICES & INGRESS',
@@ -218,7 +218,7 @@ export const TRANSLATIONS = {
         title: 'Deployment Speedway',
         funny: 'Rodar 1 único Pod em produção funciona lindo... até alguém reiniciar o nó ou olhar torto pro servidor.',
         k8s: 'Deployments e ReplicaSets comparam o Estado Atual vs. Estado Desejado (replicas: 3). Se um Pod cai, o Control Plane se autocura criando um clone. Rolling Updates atualizam de v1 para v2 sem downtime!',
-        mission: 'Ative o ReplicaSet Pad (replicas: 3), coloque os 3 Geekos nas 3 Placas de Pressão ao mesmo tempo e corra pela onda de Rolling Update v1 -> v2!',
+        mission: 'Conserte os 3 Pods, voe com cada Pod Running até o crate do Deployment no céu (replicas: 3). Pegue o Rocket uma vez no começo e segure Pular para voar. Quando a barra GAS esvazia você cai, mas fica com o Rocket — espere ela recarregar. Sobreviva à autocura e corra pelo Rolling Update v1 -> v2!',
       },
       'ingress-highway': {
         badge: 'MUNDO 3 — SERVICES & INGRESS',
@@ -350,7 +350,7 @@ export const TRANSLATIONS = {
         title: 'Deployment Speedway',
         funny: 'Un seul Pod en prod, ça marche... jusqu\'à ce qu\'on redémarre le nœud ou qu\'on regarde le serveur de travers.',
         k8s: 'Les Deployments et ReplicaSets comparent l\'État Actuel à l\'État Désiré (replicas: 3) pour s\'auto-réparer. Les Rolling Updates passent de v1 à v2 sans coupure !',
-        mission: 'Activez le ReplicaSet Pad (replicas: 3), placez les 3 Geekos sur les 3 plaques de pression en même temps et surfez la vague Rolling Update v1 -> v2 !',
+        mission: 'Réparez les 3 Pods, envolez chaque Pod Running jusqu\'à la caisse du Deployment dans le ciel (replicas: 3). Prenez la Rocket une fois au début et maintenez Saut pour voler. Quand la barre GAS se vide vous tombez, mais vous gardez la Rocket — attendez qu\'elle se recharge. Survivez à l\'auto-guérison, puis traversez le Rolling Update v1 -> v2 !',
       },
       'ingress-highway': {
         badge: 'MONDE 3 — SERVICES & INGRESS',
@@ -482,7 +482,7 @@ export const TRANSLATIONS = {
         title: 'Deployment Speedway',
         funny: 'Tener 1 solo Pod en producción va genial... hasta que alguien reinicia el nodo o mira mal al servidor.',
         k8s: 'Deployments y ReplicaSets comparan Estado Actual vs. Estado Deseado (replicas: 3) y se autorreparan. Los Rolling Updates actualizan de v1 a v2 sin cortes.',
-        mission: 'Activa el ReplicaSet Pad (replicas: 3), coloca los 3 Geekos en las 3 placas de presión a la vez y corre por la ola Rolling Update v1 -> v2.',
+        mission: 'Arregla los 3 Pods, vuela con cada Pod Running hasta la caja del Deployment en el cielo (replicas: 3). Toma el Rocket una vez al inicio y mantén Salto para volar. Cuando la barra GAS se vacía caes, pero conservas el Rocket — espera a que se recargue. Sobrevive a la autocuración y corre el Rolling Update v1 -> v2.',
       },
       'ingress-highway': {
         badge: 'MUNDO 3 — SERVICES E INGRESS',
@@ -614,7 +614,7 @@ export const TRANSLATIONS = {
         title: 'Deployment Speedway',
         funny: 'Ein einzelner Pod in Produktion läuft super... bis jemand den Server schief anschaut.',
         k8s: 'Deployments und ReplicaSets gleichen Ist- und Soll-Zustand (replicas: 3) ab und heilen sich selbst. Rolling Updates wechseln von v1 auf v2 ohne Ausfallzeit!',
-        mission: 'Aktiviere das ReplicaSet Pad (replicas: 3), stelle alle 3 Geekos gleichzeitig auf die 3 Druckplatten und surfe die v1 -> v2 Rolling-Update-Welle!',
+        mission: 'Repariere die 3 Pods, flieg mit jedem Running Pod hinauf zur Deployment-Kiste am Himmel (replicas: 3). Nimm die Rocket einmal am Anfang und halte Sprung zum Fliegen. Wenn der GAS-Balken leer ist, fällst du, behältst die Rocket aber — warte, bis er nachlädt. Übersteh die Selbstheilung und surfe das v1 -> v2 Rolling Update!',
       },
       'ingress-highway': {
         badge: 'WELT 3 — SERVICES & INGRESS',
@@ -746,7 +746,7 @@ export const TRANSLATIONS = {
         title: 'Deployment Speedway',
         funny: 'प्रोडक्शन में 1 अकेला पॉड तब तक ठीक चलता है... जब तक कोई नोड को टेढ़ी नज़र से न देख ले!',
         k8s: 'Deployments और ReplicaSets हमेशा वर्तमान स्थिति को वांछित स्थिति (replicas: 3) से मिलाते हैं और खुद ही नया पॉड बना लेते हैं। Rolling Updates बिना रुकावट v1 से v2 लाते हैं!',
-        mission: 'ReplicaSet पैड (replicas: 3) दबाएँ, तीनों Geeko को एक साथ 3 प्रेशर प्लेटों पर खड़ा करें और v1 -> v2 Rolling Update की लहर पार करें!',
+        mission: '3 टूटे Pods ठीक करें, हर Running Pod को आसमान में Deployment क्रेट (replicas: 3) तक उड़ाकर ले जाएं. शुरू में Rocket एक बार लें और Jump दबाकर उड़ें. GAS बार खाली होने पर आप गिरते हैं, पर Rocket आपके पास रहता है — इसके भरने का इंतज़ार करें. सेल्फ-हील से बचें, फिर v1 -> v2 Rolling Update पार करें!',
       },
       'ingress-highway': {
         badge: 'दुनिया 3 — SERVICES और INGRESS',

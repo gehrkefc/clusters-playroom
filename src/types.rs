@@ -45,7 +45,9 @@ pub enum TileKind {
     Solid,
     OneWay,
     Spring,
+    #[allow(dead_code)]
     Conveyor(f64),
+    #[allow(dead_code)]
     SpeedPad(f64),
     V1Platform,
     V2Platform,
@@ -215,7 +217,11 @@ pub enum InteractableKind {
         speed: f64,
         base_y: f64,
     },
+    #[allow(dead_code)]
     ReplicaSetPad,
+    /// One slot of the World 2 Deployment crate. Index is 0, 1, or 2.
+    DeployBay(u8),
+    #[allow(dead_code)]
     PressurePlate(u8),
     ReplicaGate,
     RollingUpdateTrigger,
@@ -261,6 +267,10 @@ pub enum InteractableKind {
         name: String,
     },
     KubeCoin,
+    /// One rocket, taken once. Gas refills; running dry does not drop it.
+    Rocket,
+    /// World 2. Appears when the Deployment is healed. Carry it to the gate door.
+    DeployKey,
     GoalCore {
         title: String,
         takeaway: String,
@@ -311,6 +321,16 @@ pub struct Player {
     pub route_badge: Option<String>,
     pub carrying_key: Option<u8>,
     pub has_secret: bool,
+    /// Enemy id of a Running Pod being carried to a Deployment bay.
+    pub carrying_pod_id: Option<usize>,
+    /// Equipped for the rest of the stage after the one pickup.
+    pub has_rocket: bool,
+    /// World 2 deploy key. Kept across death. Used on the gate door.
+    pub has_deploy_key: bool,
+    /// Hold Jump to burn gas and climb. Stays false while the tank refills.
+    pub rocket_flight: bool,
+    /// Fuel from 0 to 1. The rocket stays equipped at 0.
+    pub gas: f64,
     pub in_mech: bool,
     pub on_rail: bool,
     pub rail_end_x: f64,
@@ -344,6 +364,11 @@ impl Player {
             route_badge: None,
             carrying_key: None,
             has_secret: false,
+            carrying_pod_id: None,
+            has_rocket: false,
+            has_deploy_key: false,
+            rocket_flight: false,
+            gas: 0.0,
             in_mech: false,
             on_rail: false,
             rail_end_x: 0.0,

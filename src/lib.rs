@@ -1,16 +1,21 @@
 mod audio;
 mod camera;
+mod deployment;
 mod input;
 mod levels;
 mod physics;
 mod renderer;
 mod types;
 
-use std::collections::{HashMap, HashSet};
 use audio::{AudioSynth, Sfx};
 use camera::Camera;
+use deployment::{DeployPhase, DeploymentCrate, SlotResult};
 use input::InputState;
-use physics::{spawn_particles, step_player, step_player_topdown, FIXED_DT};
+use physics::{
+    spawn_particles, step_player, step_player_topdown, tick_gas, DEPLOY_DOOR_H, DEPLOY_DOOR_SECS,
+    FIXED_DT,
+};
+use std::collections::{HashMap, HashSet};
 use types::{
     CloneBot, DialogueData, Enemy, EnemyKind, FrameEvent, InteractableKind, LevelData, Particle,
     Player, Projectile, Rect, TileKind, Vec2, CANVAS_H, CANVAS_W,
@@ -49,6 +54,7 @@ pub struct GameEngine {
     coins: u32,
     level_completed: bool,
     is_victory: bool,
+    deploy: DeploymentCrate,
 }
 
 #[wasm_bindgen]
@@ -58,7 +64,9 @@ impl GameEngine {
         console_error_panic_hook::set_once();
 
         let window = web_sys::window().ok_or_else(|| JsValue::from_str("No window"))?;
-        let document = window.document().ok_or_else(|| JsValue::from_str("No document"))?;
+        let document = window
+            .document()
+            .ok_or_else(|| JsValue::from_str("No document"))?;
         let el = document
             .get_element_by_id(canvas_id)
             .ok_or_else(|| JsValue::from_str("Canvas element not found"))?;
@@ -71,8 +79,8 @@ impl GameEngine {
             .ok_or_else(|| JsValue::from_str("2d context unavailable"))?
             .dyn_into::<CanvasRenderingContext2d>()?;
 
-        let level = levels::load_level_by_id("control-plane-plaza")
-            .map_err(|e| JsValue::from_str(&e))?;
+        let level =
+            levels::load_level_by_id("control-plane-plaza").map_err(|e| JsValue::from_str(&e))?;
         let mut player = Player::new(level.spawn);
         if level.id == "rancher-frontier" {
             player.in_mech = true;
@@ -110,6 +118,7 @@ impl GameEngine {
             coins: 0,
             level_completed: false,
             is_victory: false,
+            deploy: DeploymentCrate::new(),
         })
     }
 
@@ -142,8 +151,8 @@ impl GameEngine {
     }
 
     pub fn load_plaza(&mut self, from_world: &str) -> Result<(), JsValue> {
-        let mut level = levels::load_level_by_id("control-plane-plaza")
-            .map_err(|e| JsValue::from_str(&e))?;
+        let mut level =
+            levels::load_level_by_id("control-plane-plaza").map_err(|e| JsValue::from_str(&e))?;
         if !from_world.is_empty() {
             for item in &level.interactables {
                 if let InteractableKind::LevelPortal { level_id, .. } = &item.kind {
@@ -217,6 +226,7 @@ impl GameEngine {
             self.score,
             self.coins,
             self.time,
+            &self.deploy,
         );
 
         let (boss_hp, boss_max_hp, cluster_health) = if let Some(b) = &self.level.boss {
@@ -300,7 +310,11 @@ impl GameEngine {
         );
         self.accumulator = 0.0;
         self.current_tooltip = self.level.intro_tooltip.clone();
-        self.tooltip_timer = if self.current_tooltip.is_some() { 4.5 } else { 0.0 };
+        self.tooltip_timer = if self.current_tooltip.is_some() {
+            4.5
+        } else {
+            0.0
+        };
         self.pending_dialogue = None;
         self.pending_artifact = None;
         self.pending_enter_level = None;
@@ -309,6 +323,7 @@ impl GameEngine {
         self.pending_secret_modal = None;
         self.level_completed = false;
         self.is_victory = false;
+        self.deploy = DeploymentCrate::new();
     }
 
     fn set_tooltip(&mut self, msg: &str, dur: f64) {
@@ -338,6 +353,33 @@ impl GameEngine {
         }
         if self.player.has_env_config {
             return "Holding [ENV:8080] -> Apply to auth-worker!".to_string();
+        }
+        if self.player.carrying_pod_id.is_some() {
+            return if self.player.has_rocket {
+                "Holding Pod + Rocket — hold Jump to fly".to_string()
+            } else {
+                "Holding Pod -> Deployment bay".to_string()
+            };
+        }
+        if self.player.has_rocket {
+            let fly = if self.player.gas <= 0.0 {
+                "Rocket — GAS refilling"
+            } else {
+                "Rocket — hold Jump to fly"
+            };
+            return if self.player.has_deploy_key {
+                format!("{fly}. Key — press E at the gate")
+            } else {
+                fly.to_string()
+            };
+        }
+        if self.player.has_deploy_key {
+            return "Deploy key — press E at the gate".to_string();
+        }
+        if self.level.id == "deployment-speedway"
+            && (self.deploy.count() > 0 || self.deploy.phase != DeployPhase::Filling)
+        {
+            return format!("Deployment {}/3", self.deploy.count());
         }
         if !self.clones.is_empty() {
             let alive = 1 + self.clones.iter().filter(|c| c.alive).count();
@@ -378,13 +420,32 @@ impl GameEngine {
                 self.restore_pod_suit();
                 self.audio.play(Sfx::PodBreak);
                 spawn_particles(&mut self.particles, self.player.pos, "#F59E0B", 12, 110.0);
-                self.set_tooltip("Gecko Suit expired (6s)! Suit returned to Pod Wrapper.", 2.6);
+                self.set_tooltip(
+                    "Gecko Suit expired (6s)! Suit returned to Pod Wrapper.",
+                    2.6,
+                );
             }
         }
 
         if self.level.is_top_down {
             step_player_topdown(&mut self.player, &self.level, &self.input);
         } else {
+            if self.player.has_rocket {
+                let before = self.player.gas;
+                let (gas, flight) = tick_gas(self.player.gas, self.input.jump_held(), FIXED_DT);
+                self.player.gas = gas;
+                self.player.rocket_flight = flight;
+                if before > 0.0 && gas <= 0.0 {
+                    self.audio.play(Sfx::Switch);
+                    spawn_particles(&mut self.particles, self.player.pos, "#38BDF8", 10, 80.0);
+                    self.set_tooltip(
+                        "Out of gas! Release Jump and wait for the GAS bar to refill.",
+                        2.4,
+                    );
+                }
+            } else {
+                self.player.rocket_flight = false;
+            }
             if self.input.shoot_just_pressed() && self.player.shoot_cooldown <= 0.0 {
                 self.player.shoot_cooldown = 0.22;
                 let dir = if self.player.facing >= 0.0 { 1.0 } else { -1.0 };
@@ -418,6 +479,7 @@ impl GameEngine {
         self.update_clones();
         self.update_boss();
         self.handle_interactables();
+        self.update_deployment();
         self.check_hazards();
         self.update_particles();
 
@@ -461,6 +523,18 @@ impl GameEngine {
                     tile.kind = TileKind::V2Platform;
                 }
             }
+            let flipped: Vec<u8> = self
+                .level
+                .interactables
+                .iter()
+                .filter_map(|item| match item.kind {
+                    InteractableKind::DeployBay(idx) if item.rect.x <= next_x => Some(idx),
+                    _ => None,
+                })
+                .collect();
+            for idx in flipped {
+                self.deploy.mark_v2(idx as usize);
+            }
             if next_x >= self.level.width {
                 self.level.rolling_wave_x = None;
                 self.level.rolling_done = true;
@@ -485,28 +559,61 @@ impl GameEngine {
             }
             let pr = proj.rect();
             for enemy in &mut self.level.enemies {
-                if !enemy.active || enemy.is_pending || !enemy.supports_oom_tune {
+                if !enemy.active
+                    || enemy.is_pending
+                    || enemy.applying_timer > 0.0
+                    || !enemy.supports_oom_tune
+                {
                     continue;
                 }
                 if pr.intersects(&enemy.rect()) {
                     proj.active = false;
                     enemy.mem_mi = enemy.mem_mi.saturating_add(32);
                     if enemy.mem_mi == enemy.target_mem_mi {
-                        enemy.is_running = true;
-                        enemy.grace_timer = if enemy.supports_overalloc { 1.15 } else { 0.0 };
                         enemy.vel = Vec2::default();
                         enemy.pos.y = enemy.base_y;
-                        self.score = self.score.saturating_add(250);
-                        self.audio.play(Sfx::Win);
-                        spawn_particles(&mut self.particles, enemy.rect().center(), "#30BA78", 16, 130.0);
-                        msg = Some((
-                            format!("{}: 512Mi OK -> +250 PTS! Pod Running!", enemy.pod_name),
-                            2.8,
-                        ));
+                        if self.level.id == "deployment-speedway" {
+                            enemy.is_running = false;
+                            enemy.applying_timer = 2.0;
+                            self.audio.play(Sfx::Switch);
+                            spawn_particles(
+                                &mut self.particles,
+                                enemy.rect().center(),
+                                "#38BDF8",
+                                12,
+                                110.0,
+                            );
+                            msg = Some((
+                                format!("{}: 512Mi reached. APPLYING the Pod...", enemy.pod_name),
+                                2.4,
+                            ));
+                        } else {
+                            enemy.is_running = true;
+                            enemy.grace_timer = if enemy.supports_overalloc { 1.15 } else { 0.0 };
+                            self.score = self.score.saturating_add(250);
+                            self.audio.play(Sfx::Win);
+                            spawn_particles(
+                                &mut self.particles,
+                                enemy.rect().center(),
+                                "#30BA78",
+                                16,
+                                130.0,
+                            );
+                            msg = Some((
+                                format!("{}: 512Mi OK -> +250 PTS! Pod Running!", enemy.pod_name),
+                                2.8,
+                            ));
+                        }
                     } else if enemy.mem_mi < enemy.target_mem_mi {
                         self.score = self.score.saturating_add(25);
                         self.audio.play(Sfx::Collect);
-                        spawn_particles(&mut self.particles, enemy.rect().center(), "#38BDF8", 8, 90.0);
+                        spawn_particles(
+                            &mut self.particles,
+                            enemy.rect().center(),
+                            "#38BDF8",
+                            8,
+                            90.0,
+                        );
                         msg = Some((
                             format!(
                                 "{}: Memory bumped to {}Mi / {}Mi (+32Mi)",
@@ -522,7 +629,13 @@ impl GameEngine {
                         enemy.is_pending = true;
                         enemy.pending_timer = 3.2;
                         self.audio.play(Sfx::PodBreak);
-                        spawn_particles(&mut self.particles, enemy.rect().center(), "#F59E0B", 14, 120.0);
+                        spawn_particles(
+                            &mut self.particles,
+                            enemy.rect().center(),
+                            "#F59E0B",
+                            14,
+                            120.0,
+                        );
                         msg = Some((
                             format!(
                                 "{}: {}Mi > Node RAM! Pending: Insufficient memory (resetting...)",
@@ -532,7 +645,13 @@ impl GameEngine {
                         ));
                     } else if enemy.is_running {
                         self.audio.play(Sfx::Collect);
-                        spawn_particles(&mut self.particles, enemy.rect().center(), "#30BA78", 6, 80.0);
+                        spawn_particles(
+                            &mut self.particles,
+                            enemy.rect().center(),
+                            "#30BA78",
+                            6,
+                            80.0,
+                        );
                     }
                     break;
                 }
@@ -550,6 +669,13 @@ impl GameEngine {
         let mut drain_reason: Option<&'static str> = None;
         let mut patched_crashloop: Option<&'static str> = None;
         let mut spawned_spikes: Vec<Enemy> = Vec::new();
+        let mut grab_pod_id: Option<usize> = None;
+        let mut grab_blocked = false;
+        let hands_free = self.player.carrying_pod_id.is_none()
+            && !self.player.has_latest_image
+            && !self.player.has_env_config
+            && !self.player.has_battery
+            && self.player.carrying_key.is_none();
 
         for enemy in &mut self.level.enemies {
             if !enemy.active {
@@ -583,10 +709,12 @@ impl GameEngine {
                         20,
                         150.0,
                     );
-                    patched_crashloop = Some(if enemy.requires_env_config {
-                        "crashloop_env_done"
-                    } else {
-                        "crashloop_done"
+                    patched_crashloop = Some(match enemy.kind {
+                        EnemyKind::OomKilled => "oom_done",
+                        EnemyKind::CrashLoopBackOff if enemy.requires_env_config => {
+                            "crashloop_env_done"
+                        }
+                        _ => "crashloop_done",
                     });
                 }
                 continue;
@@ -594,6 +722,17 @@ impl GameEngine {
             if enemy.is_running {
                 enemy.pos.y = enemy.base_y;
                 enemy.vel = Vec2::default();
+                if self.level.id == "deployment-speedway"
+                    && self.deploy.can_carry()
+                    && p_rect.intersects(&enemy.rect())
+                {
+                    if hands_free && grab_pod_id.is_none() {
+                        enemy.active = false;
+                        grab_pod_id = Some(enemy.id);
+                    } else if grab_pod_id.is_none() {
+                        grab_blocked = true;
+                    }
+                }
                 continue;
             }
 
@@ -621,15 +760,20 @@ impl GameEngine {
                         }
                         enemy.shoot_timer -= FIXED_DT;
                         if enemy.shoot_timer <= 0.0 {
-                            enemy.shoot_timer = if self.level.id == "pod-springs" { 0.85 } else { 1.25 };
-                            let shot_spd = if self.level.id == "pod-springs" { 435.0 } else { 320.0 };
+                            enemy.shoot_timer = if self.level.id == "pod-springs" {
+                                0.85
+                            } else {
+                                1.25
+                            };
+                            let shot_spd = if self.level.id == "pod-springs" {
+                                435.0
+                            } else {
+                                320.0
+                            };
                             spawned_spikes.push(Enemy::basic(
                                 950 + spawned_spikes.len(),
                                 EnemyKind::TrafficSpike,
-                                Vec2::new(
-                                    enemy.pos.x + enemy.size.x * 0.5,
-                                    enemy.pos.y + 10.0,
-                                ),
+                                Vec2::new(enemy.pos.x + enemy.size.x * 0.5, enemy.pos.y + 10.0),
                                 Vec2::new(shot_spd * dir, 0.0),
                                 Vec2::new(14.0, 14.0),
                                 0.0,
@@ -680,14 +824,15 @@ impl GameEngine {
                         let dir = if dx >= 0.0 { 1.0 } else { -1.0 };
                         enemy.shoot_timer -= FIXED_DT;
                         if enemy.shoot_timer <= 0.0 {
-                            enemy.shoot_timer = if self.level.id == "pod-springs" { 1.2 } else { 1.55 };
+                            enemy.shoot_timer = if self.level.id == "pod-springs" {
+                                1.2
+                            } else {
+                                1.55
+                            };
                             let mut shot = Enemy::basic(
                                 960 + spawned_spikes.len(),
                                 EnemyKind::TrafficSpike,
-                                Vec2::new(
-                                    enemy.pos.x + enemy.size.x * 0.5,
-                                    enemy.pos.y + 10.0,
-                                ),
+                                Vec2::new(enemy.pos.x + enemy.size.x * 0.5, enemy.pos.y + 10.0),
                                 Vec2::new(340.0 * dir, 0.0),
                                 Vec2::new(14.0, 14.0),
                                 0.0,
@@ -720,8 +865,12 @@ impl GameEngine {
 
             let e_rect = enemy.rect();
             if enemy.active && enemy.kind == EnemyKind::CrashLoopBackOff {
-                let patch_zone =
-                    Rect::new(e_rect.x - 14.0, e_rect.y - 14.0, e_rect.w + 28.0, e_rect.h + 28.0);
+                let patch_zone = Rect::new(
+                    e_rect.x - 14.0,
+                    e_rect.y - 14.0,
+                    e_rect.w + 28.0,
+                    e_rect.h + 28.0,
+                );
                 if p_rect.intersects(&patch_zone) {
                     if !enemy.requires_env_config && self.player.has_latest_image {
                         enemy.applying_timer = 2.0;
@@ -759,7 +908,13 @@ impl GameEngine {
                         drain_amount = 25;
                         drain_reason = Some("CrashLoop shot hit! -25 HP!");
                     }
-                } else if enemy.kind == EnemyKind::OomKilled || enemy.kind == EnemyKind::TrafficSpike
+                } else if enemy.pod_name == "node-drain" {
+                    if drain_amount < 25 {
+                        drain_amount = 25;
+                        drain_reason = Some("Node drain surge! -25 HP!");
+                    }
+                } else if enemy.kind == EnemyKind::OomKilled
+                    || enemy.kind == EnemyKind::TrafficSpike
                 {
                     if drain_amount < 25 {
                         drain_amount = 25;
@@ -776,16 +931,34 @@ impl GameEngine {
             self.level.enemies.extend(spawned_spikes);
         }
 
-        if let Some(modal_kind) = patched_crashloop {
-            let msg = match modal_kind {
-                "crashloop_applying" => "Applying app:latest to Pod (ContainerCreating)...",
-                "crashloop_env_applying" => "Injecting ConfigMap ENV: PORT=8080 (Restarting Pod)...",
-                "crashloop_env_done" => {
-                    "ConfigMap ENV: PORT=8080 applied -> auth-worker Running! +250 PTS"
-                }
-                _ => "Image updated to :latest -> checkout-api Running! +250 PTS",
-            };
-            self.set_tooltip(msg, 2.6);
+        if let Some(id) = grab_pod_id {
+            self.player.carrying_pod_id = Some(id);
+            self.audio.play(Sfx::Collect);
+            self.set_tooltip("Holding Pod. Walk it into an empty Deployment bay.", 2.8);
+        } else if grab_blocked {
+            self.set_tooltip("Hands full! Deliver what you are holding first.", 1.6);
+        }
+
+        if grab_pod_id.is_none() {
+            if let Some(modal_kind) = patched_crashloop {
+                let msg = match modal_kind {
+                    "crashloop_applying" => "Applying app:latest to Pod (ContainerCreating)...",
+                    "crashloop_env_applying" => {
+                        "Injecting ConfigMap ENV: PORT=8080 (Restarting Pod)..."
+                    }
+                    "crashloop_env_done" => {
+                        "ConfigMap ENV: PORT=8080 applied -> auth-worker Running! +250 PTS"
+                    }
+                    "oom_done" => {
+                        "OOM Pod Running! Touch it to carry it into the Deployment. +250 PTS"
+                    }
+                    "crashloop_done" if self.level.id == "deployment-speedway" => {
+                        "speedway-api Running! Touch the Pod to carry it. +250 PTS"
+                    }
+                    _ => "Image updated to :latest -> checkout-api Running! +250 PTS",
+                };
+                self.set_tooltip(msg, 2.6);
+            }
         }
 
         if drain_amount > 0 {
@@ -822,7 +995,11 @@ impl GameEngine {
 
             let c_rect = Rect::new(clone.pos.x, clone.pos.y, 28.0, 30.0);
             for enemy in enemies {
-                if enemy.active && !enemy.is_running && !enemy.is_pending && c_rect.intersects(&enemy.rect()) {
+                if enemy.active
+                    && !enemy.is_running
+                    && !enemy.is_pending
+                    && c_rect.intersects(&enemy.rect())
+                {
                     clone.alive = false;
                     clone.drone_respawn_timer = 0.9;
                     clone.drone_drop_y = (clone.pos.y - 180.0).max(10.0);
@@ -845,8 +1022,7 @@ impl GameEngine {
                 let mut on_plate = p_rect.intersects(&item.rect);
                 if !on_plate {
                     for c in &self.clones {
-                        if c.alive
-                            && Rect::new(c.pos.x, c.pos.y, 28.0, 30.0).intersects(&item.rect)
+                        if c.alive && Rect::new(c.pos.x, c.pos.y, 28.0, 30.0).intersects(&item.rect)
                         {
                             on_plate = true;
                             break;
@@ -960,8 +1136,13 @@ impl GameEngine {
         }
         match self.level.id.as_str() {
             "deployment-speedway" => {
+                if self.deploy.phase != DeployPhase::Healed {
+                    return Some(
+                        "Carry 3 Running Pods into the Deployment, then let it self-heal!",
+                    );
+                }
                 if !self.level.rolling_done && self.level.rolling_wave_x.is_none() {
-                    return Some("Complete the ReplicaSet & Rolling Update tasks first!");
+                    return Some("Sprint the Rolling Update so the Pods flip v1 -> v2!");
                 }
             }
             "ingress-highway" => {
@@ -1044,9 +1225,16 @@ impl GameEngine {
                         item.active = false;
                         self.player.has_battery = true;
                         self.audio.play(Sfx::Collect);
-                        spawn_particles(&mut self.particles, item.rect.center(), "#F59E0B", 12, 120.0);
+                        spawn_particles(
+                            &mut self.particles,
+                            item.rect.center(),
+                            "#F59E0B",
+                            12,
+                            120.0,
+                        );
                         self.pending_yaml_modal = Some("secret_key".to_string());
-                        pending_tooltip = Some(("Secret Key acquired! Deliver to Metal Door.".into(), 2.8));
+                        pending_tooltip =
+                            Some(("Secret Key acquired! Deliver to Metal Door.".into(), 2.8));
                     }
                 }
                 InteractableKind::KubeletGate => {
@@ -1064,7 +1252,8 @@ impl GameEngine {
                             2.5,
                         ));
                     } else if near && !self.player.has_battery {
-                        pending_tooltip = Some(("Needs Secret Key from inside the Pod zone!".into(), 2.2));
+                        pending_tooltip =
+                            Some(("Needs Secret Key from inside the Pod zone!".into(), 2.2));
                     }
                 }
                 InteractableKind::OomBriefingTrigger => {
@@ -1089,9 +1278,7 @@ impl GameEngine {
                     let span = (max_x - min_x).max(1.0);
                     let freq = speed / span;
                     let t = item.timer * freq + item.id as f64 * 0.7;
-                    let nx = 0.5
-                        + 0.34 * (t * 2.1).sin()
-                        + 0.16 * (t * 3.7 + 0.9).cos();
+                    let nx = 0.5 + 0.34 * (t * 2.1).sin() + 0.16 * (t * 3.7 + 0.9).cos();
                     let ny = 0.65 * (t * 3.1).sin() + 0.35 * (t * 5.3 + 1.4).cos();
                     item.rect.x = min_x + nx.clamp(0.0, 1.0) * span;
                     item.rect.y = base_y + ny * 26.0;
@@ -1107,7 +1294,13 @@ impl GameEngine {
                             self.player.has_latest_image = true;
                             self.player.carried_source_id = Some(item.id);
                             self.audio.play(Sfx::Collect);
-                            spawn_particles(&mut self.particles, item.rect.center(), "#38BDF8", 12, 120.0);
+                            spawn_particles(
+                                &mut self.particles,
+                                item.rect.center(),
+                                "#38BDF8",
+                                12,
+                                120.0,
+                            );
                             pending_tooltip = Some((
                                 "Holding [app:latest]! Enter a Pod & touch the CrashLoop Pod to update it!"
                                     .into(),
@@ -1126,9 +1319,7 @@ impl GameEngine {
                     let span = (max_x - min_x).max(1.0);
                     let freq = speed / span;
                     let t = item.timer * freq + item.id as f64 * 1.1;
-                    let nx = 0.5
-                        + 0.35 * (t * 2.3 + 0.4).cos()
-                        + 0.15 * (t * 4.1).sin();
+                    let nx = 0.5 + 0.35 * (t * 2.3 + 0.4).cos() + 0.15 * (t * 4.1).sin();
                     let ny = 0.6 * (t * 3.4 + 0.7).sin() + 0.4 * (t * 4.9).cos();
                     item.rect.x = min_x + nx.clamp(0.0, 1.0) * span;
                     item.rect.y = base_y + ny * 22.0;
@@ -1144,7 +1335,13 @@ impl GameEngine {
                             self.player.has_env_config = true;
                             self.player.carried_source_id = Some(item.id);
                             self.audio.play(Sfx::Collect);
-                            spawn_particles(&mut self.particles, item.rect.center(), "#30BA78", 12, 120.0);
+                            spawn_particles(
+                                &mut self.particles,
+                                item.rect.center(),
+                                "#30BA78",
+                                12,
+                                120.0,
+                            );
                             pending_tooltip = Some((
                                 "Holding [ENV: PORT=8080]! Touch the CrashLoop Pod to inject config!"
                                     .into(),
@@ -1159,10 +1356,123 @@ impl GameEngine {
                         new_clones = true;
                     }
                 }
+                InteractableKind::DeployBay(idx) => {
+                    let slot = *idx as usize;
+                    if item.timer > 0.0 {
+                        item.timer = (item.timer - FIXED_DT).max(0.0);
+                    }
+                    if touching && self.deploy.can_carry() && slot < 3 && !self.deploy.filled[slot]
+                    {
+                        if self.player.carrying_pod_id.is_some() {
+                            self.player.carrying_pod_id = None;
+                            let placed = self.deploy.try_slot(slot);
+                            item.triggered = self.deploy.filled[slot];
+                            self.score = self.score.saturating_add(100);
+                            self.audio.play(Sfx::Collect);
+                            spawn_particles(
+                                &mut self.particles,
+                                item.rect.center(),
+                                "#30BA78",
+                                14,
+                                120.0,
+                            );
+                            pending_tooltip = Some(match placed {
+                                SlotResult::Sealed => (
+                                    "Deployment 3/3. ReplicaSet is watching — the middle bay will drop!"
+                                        .into(),
+                                    2.8,
+                                ),
+                                _ => {
+                                    let n = self.deploy.count();
+                                    (format!("Pod scheduled. Deployment {n}/3."), 2.2)
+                                }
+                            });
+                        } else if item.timer <= 0.0 {
+                            item.timer = 1.6;
+                            pending_tooltip =
+                                Some(("Empty bay. Carry a Running Pod into it.".into(), 1.6));
+                        }
+                    }
+                }
+                InteractableKind::DeployKey => {
+                    if touching && item.active {
+                        item.active = false;
+                        self.player.has_deploy_key = true;
+                        self.audio.play(Sfx::Collect);
+                        spawn_particles(
+                            &mut self.particles,
+                            item.rect.center(),
+                            "#FBBF24",
+                            14,
+                            120.0,
+                        );
+                        pending_tooltip =
+                            Some(("Deploy key. Carry it to the gate and press E.".into(), 2.6));
+                    }
+                }
+                InteractableKind::ReplicaGate => {
+                    if item.triggered {
+                        item.timer = (item.timer + FIXED_DT).min(DEPLOY_DOOR_SECS);
+                    } else {
+                        let door_top = item.rect.y + item.rect.h - DEPLOY_DOOR_H;
+                        let at_door = p_rect.x + p_rect.w > item.rect.x - 36.0
+                            && p_rect.x < item.rect.x + item.rect.w + 12.0
+                            && p_rect.y + p_rect.h > door_top + 40.0;
+                        if at_door && self.player.has_deploy_key && interact {
+                            item.triggered = true;
+                            item.timer = 0.0;
+                            self.player.has_deploy_key = false;
+                            self.audio.play(Sfx::Switch);
+                            let door = Rect::new(item.rect.x, door_top, item.rect.w, DEPLOY_DOOR_H);
+                            spawn_particles(
+                                &mut self.particles,
+                                door.center(),
+                                "#FBBF24",
+                                16,
+                                110.0,
+                            );
+                            pending_tooltip =
+                                Some(("Key turned. The deploy gate is opening.".into(), 2.2));
+                        } else if at_door && self.player.has_deploy_key {
+                            pending_tooltip =
+                                Some(("Press E to open the gate with the key.".into(), 1.4));
+                        } else if at_door && interact {
+                            pending_tooltip = Some(("The deploy gate is locked.".into(), 1.6));
+                        }
+                    }
+                }
+                InteractableKind::Rocket => {
+                    if touching && !self.player.has_rocket {
+                        item.active = false;
+                        self.player.has_rocket = true;
+                        self.player.gas = 1.0;
+                        self.player.rocket_flight = false;
+                        self.audio.play(Sfx::Collect);
+                        spawn_particles(
+                            &mut self.particles,
+                            item.rect.center(),
+                            "#38BDF8",
+                            14,
+                            110.0,
+                        );
+                        pending_tooltip = Some((
+                            "Rocket equipped! Hold Jump to fly. When GAS runs out you fall — the bar refills when you let go.".into(),
+                            3.2,
+                        ));
+                    }
+                }
                 InteractableKind::RollingUpdateTrigger => {
-                    if touching && !item.triggered {
+                    if touching && !item.triggered && self.deploy.phase == DeployPhase::Healed {
                         item.triggered = true;
                         start_rolling = true;
+                    } else if touching && !item.triggered && item.timer <= 0.0 {
+                        item.timer = 1.6;
+                        pending_tooltip = Some((
+                            "The Deployment must self-heal back to 3/3 before the rollout.".into(),
+                            2.2,
+                        ));
+                    } else if item.timer > 0.0 {
+                        item.timer = (item.timer - FIXED_DT).max(0.0);
                     }
                 }
                 InteractableKind::ServiceTotem => {
@@ -1184,9 +1494,11 @@ impl GameEngine {
                         if self.player.route_badge.as_deref() == Some(route.as_str()) {
                             item.active = false;
                             self.audio.play(Sfx::Switch);
-                            pending_tooltip = Some((format!("Ingress routed {route} -> 200 OK!"), 2.4));
+                            pending_tooltip =
+                                Some((format!("Ingress routed {route} -> 200 OK!"), 2.4));
                         } else {
-                            pending_tooltip = Some((format!("404 Route Mismatch! Need {route} Badge."), 2.0));
+                            pending_tooltip =
+                                Some((format!("404 Route Mismatch! Need {route} Badge."), 2.0));
                             if self.player.pos.x < item.rect.x {
                                 self.player.pos.x = item.rect.x - self.player.size.x - 2.0;
                             }
@@ -1220,7 +1532,13 @@ impl GameEngine {
                             self.player.carrying_key = None;
                             self.level.pv_keys_stored[*idx as usize] = true;
                             self.audio.play(Sfx::PodEnter);
-                            spawn_particles(&mut self.particles, item.rect.center(), "#30BA78", 12, 120.0);
+                            spawn_particles(
+                                &mut self.particles,
+                                item.rect.center(),
+                                "#30BA78",
+                                12,
+                                120.0,
+                            );
                             pending_tooltip = Some((
                                 format!("PV #{}: Key persisted safely outside Pod!", idx + 1),
                                 2.8,
@@ -1254,7 +1572,10 @@ impl GameEngine {
                     if near && self.player.has_secret {
                         open_laser_wall = true;
                     } else if near && !self.player.has_secret {
-                        pending_tooltip = Some(("Locked by Secret Gate! Find the purple Secret Keycard.".into(), 2.2));
+                        pending_tooltip = Some((
+                            "Locked by Secret Gate! Find the purple Secret Keycard.".into(),
+                            2.2,
+                        ));
                         if self.player.pos.x < item.rect.x {
                             self.player.pos.x = item.rect.x - self.player.size.x - 2.0;
                         }
@@ -1263,7 +1584,8 @@ impl GameEngine {
                 InteractableKind::AutoScaleButton { cluster_idx } => {
                     if near && (interact || (touching && self.player.vel.y > 40.0)) {
                         if let Some(boss) = &self.level.boss {
-                            if boss.active && !boss.defeated && boss.target_cluster == *cluster_idx {
+                            if boss.active && !boss.defeated && boss.target_cluster == *cluster_idx
+                            {
                                 item.triggered = true;
                                 boss_hit_from_x = Some(item.rect.center().x);
                             }
@@ -1325,7 +1647,13 @@ impl GameEngine {
                         item.active = false;
                         self.score = self.score.saturating_add(500);
                         self.audio.play(Sfx::Win);
-                        spawn_particles(&mut self.particles, item.rect.center(), "#FBBF24", 16, 150.0);
+                        spawn_particles(
+                            &mut self.particles,
+                            item.rect.center(),
+                            "#FBBF24",
+                            16,
+                            150.0,
+                        );
                         self.pending_artifact = Some(id.clone());
                         pending_tooltip = Some((format!("Artifact Found: {name}! +500 PTS"), 3.2));
                     }
@@ -1335,13 +1663,17 @@ impl GameEngine {
                         item.active = false;
                         self.score = self.score.saturating_add(500);
                         self.audio.play(Sfx::Win);
-                        spawn_particles(&mut self.particles, item.rect.center(), "#FDE047", 24, 175.0);
+                        spawn_particles(
+                            &mut self.particles,
+                            item.rect.center(),
+                            "#FDE047",
+                            24,
+                            175.0,
+                        );
                         self.pending_artifact = Some(id.clone());
                         self.pending_secret_modal = Some(id.clone());
-                        pending_tooltip = Some((
-                            format!("INVISIBLE SECRET FOUND! {name} (+500 PTS)!"),
-                            3.8,
-                        ));
+                        pending_tooltip =
+                            Some((format!("INVISIBLE SECRET FOUND! {name} (+500 PTS)!"), 3.8));
                     }
                 }
                 InteractableKind::KubeCoin => {
@@ -1350,7 +1682,13 @@ impl GameEngine {
                         self.coins = self.coins.saturating_add(1);
                         self.score = self.score.saturating_add(50);
                         self.audio.play(Sfx::Collect);
-                        spawn_particles(&mut self.particles, item.rect.center(), "#FBBF24", 10, 100.0);
+                        spawn_particles(
+                            &mut self.particles,
+                            item.rect.center(),
+                            "#FBBF24",
+                            10,
+                            100.0,
+                        );
                     }
                 }
                 InteractableKind::GoalCore { title, takeaway } => {
@@ -1362,7 +1700,13 @@ impl GameEngine {
                             return_pod_suit = true;
                             self.score = self.score.saturating_add(1000);
                             self.audio.play(Sfx::Win);
-                            spawn_particles(&mut self.particles, item.rect.center(), "#30BA78", 24, 180.0);
+                            spawn_particles(
+                                &mut self.particles,
+                                item.rect.center(),
+                                "#30BA78",
+                                24,
+                                180.0,
+                            );
                             self.level_completed = true;
                             self.pending_dialogue = Some(DialogueData {
                                 speaker: title.clone(),
@@ -1458,7 +1802,14 @@ impl GameEngine {
         }
 
         if start_rolling {
-            self.level.rolling_wave_x = Some(self.player.pos.x - 160.0);
+            let bay_origin = self.level.interactables.iter().find_map(|item| {
+                if matches!(item.kind, InteractableKind::DeployBay(0)) {
+                    Some(item.rect.x - 36.0)
+                } else {
+                    None
+                }
+            });
+            self.level.rolling_wave_x = Some(bay_origin.unwrap_or(self.player.pos.x - 160.0));
             self.audio.play(Sfx::Switch);
             self.set_tooltip("Rolling Update initiated: v1 -> v2!", 2.6);
         }
@@ -1466,7 +1817,10 @@ impl GameEngine {
         if activate_bridge {
             self.level.service_bridge_active = true;
             self.audio.play(Sfx::PodEnter);
-            self.set_tooltip("ClusterIP Service active! Stable bridge locked to Pods.", 3.0);
+            self.set_tooltip(
+                "ClusterIP Service active! Stable bridge locked to Pods.",
+                3.0,
+            );
         }
 
         if let Some(bx) = boss_hit_from_x {
@@ -1498,7 +1852,106 @@ impl GameEngine {
                     kind: "takeaway".to_string(),
                 });
             } else {
-                self.set_tooltip("Auto-Scale Counter-Beam HIT! Jump to the next cluster!", 2.2);
+                self.set_tooltip(
+                    "Auto-Scale Counter-Beam HIT! Jump to the next cluster!",
+                    2.2,
+                );
+            }
+        }
+    }
+
+    fn update_deployment(&mut self) {
+        if self.level.id != "deployment-speedway" {
+            return;
+        }
+        let player_near = self.player.pos.x > 1680.0;
+        let was_waiting = self.deploy.wait_near;
+        let ev = self.deploy.tick_near(FIXED_DT, player_near);
+        if was_waiting && player_near {
+            self.set_tooltip("Self-heal starting again. Stay off the middle bay!", 2.4);
+        }
+        if ev.just_draining {
+            self.audio.play(Sfx::PodBreak);
+            self.camera.trigger_shake(7.0, 0.28);
+            self.set_tooltip(
+                "Pod deleted. current 2/3. The controller replaces it — stay off the middle bay!",
+                2.6,
+            );
+        }
+        if ev.spawn_bolt {
+            let (mut bolt_x, bolt_y) = self
+                .level
+                .tiles
+                .iter()
+                .find_map(|tile| {
+                    if tile.kind == TileKind::OneWay && tile.rect.y < 220.0 {
+                        Some((tile.rect.x - 240.0, tile.rect.y - 22.0))
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or((1440.0, 106.0));
+            let bolt_rect = Rect::new(bolt_x, bolt_y, 22.0, 12.0);
+            if self.player.rect().intersects(&bolt_rect) {
+                bolt_x = self.player.pos.x - 280.0;
+            }
+            let mut bolt = Enemy::basic(
+                980,
+                EnemyKind::TrafficSpike,
+                Vec2::new(bolt_x, bolt_y),
+                Vec2::new(340.0, 0.0),
+                Vec2::new(22.0, 12.0),
+                0.0,
+                self.level.width,
+                0.0,
+                0.0,
+            );
+            bolt.pod_name = "node-drain".to_string();
+            self.level.enemies.push(bolt);
+        }
+        if ev.just_healed {
+            let mut burst = Vec2::new(1880.0, 80.0);
+            for item in &mut self.level.interactables {
+                if matches!(item.kind, InteractableKind::DeployBay(1)) {
+                    burst = item.rect.center();
+                }
+                if matches!(item.kind, InteractableKind::DeployKey) {
+                    item.active = true;
+                }
+            }
+            self.audio.play(Sfx::Win);
+            self.camera.trigger_shake(4.0, 0.16);
+            spawn_particles(&mut self.particles, burst, "#30BA78", 18, 140.0);
+            self.set_tooltip("ReplicaSet replaced the Pod. 3/3.", 3.0);
+        }
+
+        let hazard = if self.deploy.bay_is_hazard(1) {
+            self.level
+                .interactables
+                .iter()
+                .find_map(|item| match item.kind {
+                    InteractableKind::DeployBay(1) => Some(item.rect),
+                    _ => None,
+                })
+        } else {
+            None
+        };
+        if let Some(bay) = hazard {
+            if self.player.rect().intersects(&bay) {
+                self.damage_player_drain(
+                    25,
+                    Some("Terminating Pod! The bay is down — get off it!"),
+                );
+            }
+        }
+
+        let filled = self.deploy.filled;
+        for item in &mut self.level.interactables {
+            if let InteractableKind::DeployBay(idx) = item.kind {
+                let slot = idx as usize;
+                if slot < 3 {
+                    item.triggered = filled[slot];
+                }
             }
         }
     }
@@ -1543,7 +1996,10 @@ impl GameEngine {
             self.set_tooltip(msg, 2.4);
         } else {
             self.set_tooltip(
-                &format!("CrashLoopBackOff drained -{} HP! Grab the fix before touching!", amount),
+                &format!(
+                    "CrashLoopBackOff drained -{} HP! Grab the fix before touching!",
+                    amount
+                ),
                 2.4,
             );
         }
@@ -1579,6 +2035,17 @@ impl GameEngine {
             }
             self.player.has_latest_image = false;
             self.player.has_env_config = false;
+        }
+
+        if let Some(pod_id) = self.player.carrying_pod_id.take() {
+            for enemy in &mut self.level.enemies {
+                if enemy.id == pod_id {
+                    enemy.active = true;
+                    enemy.is_running = true;
+                    enemy.pos.y = enemy.base_y;
+                    enemy.vel = Vec2::default();
+                }
+            }
         }
 
         if self.player.has_battery {
@@ -1638,7 +2105,10 @@ impl GameEngine {
             self.reset_carried_items();
             self.audio.play(Sfx::PodBreak);
             spawn_particles(&mut self.particles, self.player.pos, "#EF4444", 16, 150.0);
-            self.set_tooltip("Pod shattered! Lost carried items—Suit returned to Pod Wrapper.", 2.6);
+            self.set_tooltip(
+                "Pod shattered! Lost carried items—Suit returned to Pod Wrapper.",
+                2.6,
+            );
             self.player.pos = self.player.pod_spawn;
             self.player.vel = Vec2::default();
             self.player.invuln_timer = 1.0;
@@ -1673,7 +2143,25 @@ impl GameEngine {
         }
         self.player.health = self.player.max_health;
 
+        let dropped_pod = self.player.carrying_pod_id.is_some();
         self.reset_carried_items();
+        let healing = matches!(
+            self.deploy.phase,
+            DeployPhase::Sealing | DeployPhase::Draining
+        );
+        if self.level.id == "deployment-speedway" {
+            self.deploy.replay_if_healing();
+            for enemy in &mut self.level.enemies {
+                if enemy.pod_name == "node-drain" {
+                    enemy.active = false;
+                }
+            }
+        }
+        if healing {
+            self.set_tooltip("Deployment kept its Pods. The self-heal plays again.", 2.8);
+        } else if dropped_pod {
+            self.set_tooltip("Carried Pod dropped back where it was healed.", 2.4);
+        }
 
         self.restore_pod_suit();
         self.player.pos = self.player.checkpoint;

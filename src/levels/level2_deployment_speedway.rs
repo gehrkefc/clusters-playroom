@@ -14,16 +14,6 @@ pub fn build() -> LevelData {
         spawn: Vec2::new(60.0, 410.0),
         tiles: vec![
             Tile::labeled(0.0, 460.0, 460.0, 80.0, TileKind::Solid, "Speedway Entry"),
-            Tile {
-                rect: Rect::new(150.0, 452.0, 170.0, 10.0),
-                kind: TileKind::Conveyor(105.0),
-                label: None,
-            },
-            Tile {
-                rect: Rect::new(350.0, 452.0, 85.0, 10.0),
-                kind: TileKind::SpeedPad(190.0),
-                label: None,
-            },
             Tile::labeled(550.0, 420.0, 330.0, 120.0, TileKind::Solid, "Status Deck"),
             Tile::labeled(950.0, 440.0, 610.0, 100.0, TileKind::Solid, "ReplicaSet Lane"),
             Tile {
@@ -32,39 +22,36 @@ pub fn build() -> LevelData {
                 label: None,
             },
             Tile::labeled(1645.0, 440.0, 675.0, 100.0, TileKind::Solid, "Desired State Arena"),
+            // One tile of floating ground under the dock base. OneWay so a climb still passes up through it.
             Tile {
-                rect: Rect::new(1690.0, 358.0, 110.0, 12.0),
+                rect: Rect::new(1414.0, 216.0, 726.0, 36.0),
                 kind: TileKind::OneWay,
                 label: None,
             },
-            Tile {
-                rect: Rect::new(1845.0, 286.0, 110.0, 12.0),
-                kind: TileKind::OneWay,
-                label: None,
-            },
-            Tile {
-                rect: Rect::new(2005.0, 220.0, 130.0, 12.0),
-                kind: TileKind::OneWay,
-                label: Some("Borg Sector".to_string()),
-            },
-            Tile::solid(2130.0, 160.0, 95.0, 180.0),
             Tile::labeled(2390.0, 440.0, 140.0, 32.0, TileKind::V1Platform, "Deploy Pod A"),
             Tile::labeled(2565.0, 415.0, 140.0, 32.0, TileKind::V1Platform, "Deploy Pod B"),
             Tile::labeled(2740.0, 390.0, 140.0, 32.0, TileKind::V1Platform, "Deploy Pod C"),
             Tile::labeled(2915.0, 370.0, 245.0, 170.0, TileKind::V1Platform, "Control Plane"),
         ],
         enemies: vec![
-            Enemy::basic(
-                1,
-                EnemyKind::OomKilled,
-                Vec2::new(680.0, 384.0),
-                Vec2::new(75.0, 0.0),
-                Vec2::new(34.0, 36.0),
-                640.0,
-                860.0,
-                384.0,
-                0.0,
-            ),
+            {
+                let mut e = Enemy::basic(
+                    1,
+                    EnemyKind::OomKilled,
+                    Vec2::new(680.0, 384.0),
+                    Vec2::new(75.0, 0.0),
+                    Vec2::new(34.0, 36.0),
+                    640.0,
+                    860.0,
+                    384.0,
+                    0.0,
+                );
+                e.pod_name = "metrics-worker".to_string();
+                e.mem_mi = 384;
+                e.target_mem_mi = 512;
+                e.supports_oom_tune = true;
+                e
+            },
             {
                 let mut e = Enemy::basic(
                     2,
@@ -80,17 +67,24 @@ pub fn build() -> LevelData {
                 e.pod_name = "speedway-api".to_string();
                 e
             },
-            Enemy::basic(
-                3,
-                EnemyKind::OomKilled,
-                Vec2::new(1430.0, 404.0),
-                Vec2::new(70.0, 0.0),
-                Vec2::new(34.0, 36.0),
-                1380.0,
-                1545.0,
-                404.0,
-                0.0,
-            ),
+            {
+                let mut e = Enemy::basic(
+                    3,
+                    EnemyKind::OomKilled,
+                    Vec2::new(1430.0, 404.0),
+                    Vec2::new(70.0, 0.0),
+                    Vec2::new(34.0, 36.0),
+                    1380.0,
+                    1545.0,
+                    404.0,
+                    0.0,
+                );
+                e.pod_name = "checkout-worker".to_string();
+                e.mem_mi = 384;
+                e.target_mem_mi = 512;
+                e.supports_oom_tune = true;
+                e
+            },
         ],
         interactables: vec![
             Interactable {
@@ -114,9 +108,33 @@ pub fn build() -> LevelData {
                 timer: 0.0,
             },
             Interactable {
-                id: 3,
-                rect: Rect::new(1055.0, 426.0, 74.0, 14.0),
-                kind: InteractableKind::ReplicaSetPad,
+                id: 11,
+                rect: Rect::new(120.0, 424.0, 20.0, 36.0),
+                kind: InteractableKind::Rocket,
+                active: true,
+                triggered: false,
+                timer: 0.0,
+            },
+            Interactable {
+                id: 5,
+                rect: Rect::new(1701.0, 96.0, 50.0, 56.0),
+                kind: InteractableKind::DeployBay(0),
+                active: true,
+                triggered: false,
+                timer: 0.0,
+            },
+            Interactable {
+                id: 6,
+                rect: Rect::new(1781.0, 96.0, 50.0, 56.0),
+                kind: InteractableKind::DeployBay(1),
+                active: true,
+                triggered: false,
+                timer: 0.0,
+            },
+            Interactable {
+                id: 7,
+                rect: Rect::new(1861.0, 96.0, 50.0, 56.0),
+                kind: InteractableKind::DeployBay(2),
                 active: true,
                 triggered: false,
                 timer: 0.0,
@@ -136,7 +154,7 @@ pub fn build() -> LevelData {
             },
             Interactable {
                 id: 4,
-                rect: Rect::new(2055.0, 182.0, 28.0, 28.0),
+                rect: Rect::new(2052.0, 188.0, 28.0, 28.0),
                 kind: InteractableKind::Artifact {
                     id: "borg-cube".to_string(),
                     name: "The Borg Cube".to_string(),
@@ -146,32 +164,17 @@ pub fn build() -> LevelData {
                 timer: 0.0,
             },
             Interactable {
-                id: 5,
-                rect: Rect::new(1790.0, 428.0, 44.0, 12.0),
-                kind: InteractableKind::PressurePlate(0),
-                active: true,
-                triggered: false,
-                timer: 0.0,
-            },
-            Interactable {
-                id: 6,
-                rect: Rect::new(1860.0, 428.0, 44.0, 12.0),
-                kind: InteractableKind::PressurePlate(1),
-                active: true,
-                triggered: false,
-                timer: 0.0,
-            },
-            Interactable {
-                id: 7,
-                rect: Rect::new(1930.0, 428.0, 44.0, 12.0),
-                kind: InteractableKind::PressurePlate(2),
-                active: true,
+                id: 12,
+                rect: Rect::new(1488.0, 184.0, 18.0, 32.0),
+                kind: InteractableKind::DeployKey,
+                active: false,
                 triggered: false,
                 timer: 0.0,
             },
             Interactable {
                 id: 8,
-                rect: Rect::new(2160.0, 340.0, 28.0, 100.0),
+                // From above a full rocket climb down to the arena floor, so the sky path cannot skip the gate.
+                rect: Rect::new(2148.0, -640.0, 52.0, 1080.0),
                 kind: InteractableKind::ReplicaGate,
                 active: true,
                 triggered: false,
@@ -192,9 +195,9 @@ pub fn build() -> LevelData {
             Interactable { id: 205, rect: Rect::new(500.0, 360.0, 22.0, 22.0), kind: InteractableKind::KubeCoin, active: true, triggered: false, timer: 0.0 },
             Interactable { id: 206, rect: Rect::new(1140.0, 395.0, 22.0, 22.0), kind: InteractableKind::KubeCoin, active: true, triggered: false, timer: 0.0 },
             Interactable { id: 207, rect: Rect::new(1190.0, 395.0, 22.0, 22.0), kind: InteractableKind::KubeCoin, active: true, triggered: false, timer: 0.0 },
-            Interactable { id: 208, rect: Rect::new(1735.0, 315.0, 22.0, 22.0), kind: InteractableKind::KubeCoin, active: true, triggered: false, timer: 0.0 },
-            Interactable { id: 209, rect: Rect::new(1890.0, 245.0, 22.0, 22.0), kind: InteractableKind::KubeCoin, active: true, triggered: false, timer: 0.0 },
-            Interactable { id: 210, rect: Rect::new(2095.0, 180.0, 22.0, 22.0), kind: InteractableKind::KubeCoin, active: true, triggered: false, timer: 0.0 },
+            Interactable { id: 208, rect: Rect::new(1440.0, 194.0, 22.0, 22.0), kind: InteractableKind::KubeCoin, active: true, triggered: false, timer: 0.0 },
+            Interactable { id: 209, rect: Rect::new(1536.0, 194.0, 22.0, 22.0), kind: InteractableKind::KubeCoin, active: true, triggered: false, timer: 0.0 },
+            Interactable { id: 210, rect: Rect::new(2100.0, 194.0, 22.0, 22.0), kind: InteractableKind::KubeCoin, active: true, triggered: false, timer: 0.0 },
             Interactable { id: 211, rect: Rect::new(2445.0, 400.0, 22.0, 22.0), kind: InteractableKind::KubeCoin, active: true, triggered: false, timer: 0.0 },
             Interactable { id: 212, rect: Rect::new(2620.0, 375.0, 22.0, 22.0), kind: InteractableKind::KubeCoin, active: true, triggered: false, timer: 0.0 },
             Interactable { id: 213, rect: Rect::new(2795.0, 350.0, 22.0, 22.0), kind: InteractableKind::KubeCoin, active: true, triggered: false, timer: 0.0 },
@@ -212,7 +215,7 @@ pub fn build() -> LevelData {
             },
         ],
         intro_tooltip: Some(
-            "World 2: Deployment Speedway — Scale to 3 Replicas & run a Zero-Downtime Rolling Update!"
+            "World 2: Grab the Rocket at the start. Hold Jump to fly — when GAS runs out you fall, then the bar refills!"
                 .to_string(),
         ),
         service_bridge_active: false,

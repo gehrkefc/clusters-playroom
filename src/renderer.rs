@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use web_sys::{CanvasRenderingContext2d, HtmlImageElement};
 
-use crate::physics::collect_dynamic_solids;
+use crate::deployment::{DeployPhase, DeploymentCrate};
+use crate::physics::{collect_dynamic_solids, deploy_door_open, DEPLOY_DOOR_H};
 use crate::types::{
     CloneBot, Enemy, EnemyKind, InteractableKind, LevelData, Particle, Player, Projectile, Rect,
     TileKind, Vec2, CANVAS_H, CANVAS_W,
@@ -61,6 +62,7 @@ pub fn render_scene(
     score: u32,
     coins: u32,
     time: f64,
+    deploy: &DeploymentCrate,
 ) {
     let _ = ctx.set_transform(scale_x, 0.0, 0.0, scale_y, 0.0, 0.0);
     ctx.set_image_smoothing_enabled(true);
@@ -91,7 +93,14 @@ pub fn render_scene(
         if tile.rect.x + tile.rect.w < cam.x - 40.0 || tile.rect.x > cam.x + CANVAS_W + 40.0 {
             continue;
         }
-        draw_tile(ctx, &tile.rect, tile.kind, tile.label.as_deref(), assets, time);
+        draw_tile(
+            ctx,
+            &tile.rect,
+            tile.kind,
+            tile.label.as_deref(),
+            assets,
+            time,
+        );
     }
 
     // 4. Rolling update vertical scan wave (World 2)
@@ -149,6 +158,13 @@ pub fn render_scene(
         draw_interactable(ctx, item, player, completed, assets, time);
     }
 
+    draw_deployment_crate(ctx, level, deploy, assets, time);
+    for item in &level.interactables {
+        if item.active && matches!(item.kind, InteractableKind::DeployKey) {
+            draw_deploy_key(ctx, &item.rect, time);
+        }
+    }
+
     // 7. Enemies & ground shadows
     for enemy in &level.enemies {
         if !enemy.active {
@@ -174,7 +190,12 @@ pub fn render_scene(
         ctx.set_fill_style_str("#38BDF8");
         ctx.fill_rect(proj.pos.x, proj.pos.y, proj.size.x, proj.size.y);
         ctx.set_fill_style_str("#A7F3D0");
-        ctx.fill_rect(proj.pos.x + 2.0, proj.pos.y + 2.0, proj.size.x - 4.0, proj.size.y - 4.0);
+        ctx.fill_rect(
+            proj.pos.x + 2.0,
+            proj.pos.y + 2.0,
+            proj.size.x - 4.0,
+            proj.size.y - 4.0,
+        );
         draw_tag(ctx, proj.pos.x - 6.0, proj.pos.y - 4.0, "+32Mi", "#6EE7B7");
     }
 
@@ -210,6 +231,9 @@ pub fn render_scene(
         );
     }
     draw_geeko(ctx, player, assets, time);
+    if level.id == "deployment-speedway" {
+        draw_deploy_arrow(ctx, level, player, deploy, time);
+    }
 
     // 10. Particles
     for p in particles {
@@ -241,7 +265,12 @@ pub fn render_scene(
             );
         } else {
             ctx.set_fill_style_str(&p.color);
-            ctx.fill_rect(p.pos.x - p.size * 0.5, p.pos.y - p.size * 0.5, p.size, p.size);
+            ctx.fill_rect(
+                p.pos.x - p.size * 0.5,
+                p.pos.y - p.size * 0.5,
+                p.size,
+                p.size,
+            );
         }
     }
     ctx.set_global_alpha(1.0);
@@ -275,11 +304,7 @@ fn draw_background(
     if let Some(bg_img) = get_ready_img(assets, bg_key) {
         let offset = (cam.x * 0.25).rem_euclid(CANVAS_W);
         let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
-            bg_img,
-            -offset,
-            0.0,
-            CANVAS_W,
-            CANVAS_H,
+            bg_img, -offset, 0.0, CANVAS_W, CANVAS_H,
         );
         if offset > 0.5 {
             let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
@@ -362,17 +387,18 @@ fn draw_tiled_rect(
         while x < r.w {
             let dw = (r.w - x).min(tile_size);
             let sw = (dw / tile_size) * 128.0;
-            let _ = ctx.draw_image_with_html_image_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
-                img,
-                sx,
-                0.0,
-                sw,
-                sh,
-                r.x + x,
-                r.y + y,
-                dw,
-                dh,
-            );
+            let _ = ctx
+                .draw_image_with_html_image_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
+                    img,
+                    sx,
+                    0.0,
+                    sw,
+                    sh,
+                    r.x + x,
+                    r.y + y,
+                    dw,
+                    dh,
+                );
             x += tile_size;
         }
         y += tile_size;
@@ -393,7 +419,11 @@ fn draw_tile(
         TileKind::Solid | TileKind::OneWay | TileKind::V1Platform | TileKind::V2Platform
     ) {
         ctx.set_fill_style_str("rgba(0, 0, 0, 0.22)");
-        let sh_h = if kind == TileKind::OneWay { 14.0 } else { r.h };
+        let sh_h = if kind == TileKind::OneWay && r.h < 30.0 {
+            14.0
+        } else {
+            r.h
+        };
         ctx.fill_rect(r.x + 3.0, r.y + 5.0, r.w, sh_h);
     }
     match kind {
@@ -412,6 +442,22 @@ fn draw_tile(
                     );
                 }
                 // Crisp lightweight metallic edge trim
+                ctx.set_fill_style_str("rgba(110, 231, 183, 0.35)");
+                ctx.fill_rect(r.x, r.y, r.w, 2.5);
+            } else {
+                ctx.set_fill_style_str("#1E293B");
+                ctx.fill_rect(r.x, r.y, r.w, r.h);
+                ctx.set_fill_style_str("#334155");
+                ctx.fill_rect(r.x, r.y, r.w, 6.0);
+                ctx.set_stroke_style_str("#475569");
+                ctx.set_line_width(1.5);
+                ctx.stroke_rect(r.x, r.y, r.w, r.h);
+            }
+        }
+        TileKind::OneWay if r.h >= 30.0 => {
+            if let Some(ts) = tileset {
+                let top_h = r.h.min(36.0);
+                draw_tiled_rect(ctx, ts, 0.0, &Rect::new(r.x, r.y, r.w, top_h), 36.0, 128.0);
                 ctx.set_fill_style_str("rgba(110, 231, 183, 0.35)");
                 ctx.fill_rect(r.x, r.y, r.w, 2.5);
             } else {
@@ -500,11 +546,7 @@ fn draw_tile(
                 while x < r.x + r.w {
                     ctx.set_global_alpha(0.88);
                     let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
-                        fog_img,
-                        x,
-                        r.y,
-                        tile_w,
-                        r.h,
+                        fog_img, x, r.y, tile_w, r.h,
                     );
                     x += tile_w;
                 }
@@ -648,6 +690,164 @@ fn draw_service_bridge(ctx: &CanvasRenderingContext2d, level: &LevelData, time: 
     }
 }
 
+fn draw_deployment_crate(
+    ctx: &CanvasRenderingContext2d,
+    level: &LevelData,
+    deploy: &DeploymentCrate,
+    assets: &HashMap<String, HtmlImageElement>,
+    time: f64,
+) {
+    let mut bays: Vec<(u8, Rect)> = level
+        .interactables
+        .iter()
+        .filter_map(|item| match item.kind {
+            InteractableKind::DeployBay(idx) => Some((idx, item.rect)),
+            _ => None,
+        })
+        .collect();
+    if bays.is_empty() {
+        return;
+    }
+    bays.sort_by_key(|(idx, _)| *idx);
+
+    let first = bays[0].1;
+    let last = bays[bays.len() - 1].1;
+    let frame = Rect::new(
+        first.x - 10.0,
+        first.y - 28.0,
+        last.x + last.w - first.x + 20.0,
+        first.h + 36.0,
+    );
+    // Socket centers measured on deploy_idle.png / deploy_active.png.
+    // The three bay rects are lined up on those docks.
+    const DOCK_X: [f64; 3] = [0.3112, 0.5001, 0.6865];
+    const DOCK_Y: f64 = 0.546;
+    let powered = deploy.phase == DeployPhase::Healed;
+    let housing_key = if powered {
+        "deploy_active"
+    } else {
+        "deploy_idle"
+    };
+    let housing = get_ready_img(assets, housing_key).and_then(|img| {
+        let img_w = img.width() as f64;
+        let img_h = img.height() as f64;
+        if bays.len() < 3 || img_w < 1.0 || img_h < 1.0 {
+            return None;
+        }
+        let left = bays[0].1.center();
+        let right = bays[2].1.center();
+        let frac = DOCK_X[2] - DOCK_X[0];
+        if frac < 0.05 {
+            return None;
+        }
+        let dw = (right.x - left.x) / frac;
+        let dh = dw * img_h / img_w;
+        let dx = left.x - DOCK_X[0] * dw;
+        let dy = left.y - DOCK_Y * dh;
+        let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(img, dx, dy, dw, dh);
+        Some(Rect::new(dx, dy, dw, dh))
+    });
+    let housed = housing.is_some();
+    if !housed {
+        ctx.set_fill_style_str("rgba(15, 23, 42, 0.72)");
+        ctx.fill_rect(frame.x, frame.y, frame.w, frame.h);
+        ctx.set_stroke_style_str("#38BDF8");
+        ctx.set_line_width(2.0);
+        ctx.stroke_rect(frame.x, frame.y, frame.w, frame.h);
+    }
+
+    let count = deploy.count();
+    let counter_color = if count == 3 && powered {
+        "#6EE7B7"
+    } else if deploy.phase == DeployPhase::Draining {
+        "#FCA5A5"
+    } else {
+        "#7DD3FC"
+    };
+    let title_y = housing.map(|r| r.y + r.h + 18.0).unwrap_or(frame.y);
+    draw_tag(
+        ctx,
+        frame.x + 4.0,
+        title_y - 16.0,
+        "Deployment speedway-web",
+        "#7DD3FC",
+    );
+    draw_tag(
+        ctx,
+        frame.x + 4.0,
+        title_y,
+        &format!("desired 3   current {count}/3"),
+        counter_color,
+    );
+
+    for (idx, r) in &bays {
+        let slot = *idx as usize;
+        let filled = deploy.filled.get(slot).copied().unwrap_or(false);
+        let terminating = deploy.phase == DeployPhase::Draining && slot == 1;
+        if terminating {
+            ctx.set_fill_style_str("rgba(239, 68, 68, 0.35)");
+            ctx.fill_rect(r.x, r.y, r.w, r.h);
+            ctx.set_stroke_style_str("#EF4444");
+            ctx.set_line_width(2.0);
+            ctx.stroke_rect(r.x, r.y, r.w, r.h);
+            draw_tag(ctx, r.x - 18.0, r.y + r.h + 4.0, "Terminating", "#FCA5A5");
+        } else if filled {
+            let img_key = if deploy.v2.get(slot).copied().unwrap_or(false) {
+                "pod_healthy"
+            } else if ((time * 6.0 + slot as f64).sin() > 0.0)
+                && deploy.phase == DeployPhase::Sealing
+            {
+                "pod_applying"
+            } else {
+                "pod_healthy"
+            };
+            if let Some(pod_img) = get_ready_img(assets, img_key) {
+                let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
+                    pod_img,
+                    r.x + 4.0,
+                    r.y + 4.0,
+                    r.w - 8.0,
+                    r.h - 10.0,
+                );
+            } else {
+                ctx.set_fill_style_str("#166534");
+                ctx.fill_rect(r.x + 6.0, r.y + 8.0, r.w - 12.0, r.h - 16.0);
+            }
+            let label = if deploy.v2.get(slot).copied().unwrap_or(false) {
+                "app:v2"
+            } else {
+                "app:v1"
+            };
+            draw_tag(ctx, r.x - 2.0, r.y + r.h + 2.0, label, "#6EE7B7");
+        } else if !housed {
+            ctx.set_stroke_style_str("#64748B");
+            ctx.set_line_width(2.0);
+            ctx.stroke_rect(r.x + 4.0, r.y + 8.0, r.w - 8.0, r.h - 14.0);
+            draw_tag(ctx, r.x + 6.0, r.y + r.h + 2.0, "empty", "#94A3B8");
+        }
+    }
+
+    if deploy.phase == DeployPhase::Draining {
+        if let Some((_, r)) = bays.iter().find(|(idx, _)| *idx == 1) {
+            let y = r.y - 180.0 + deploy.drone_fall() * 180.0;
+            ctx.set_fill_style_str("#38BDF8");
+            ctx.fill_rect(r.x + 4.0, y, r.w - 8.0, 8.0);
+            ctx.set_fill_style_str("#0075A8");
+            ctx.fill_rect(r.x + 16.0, y + 8.0, 18.0, 10.0);
+            if let Some(pod_img) = get_ready_img(assets, "pod_applying") {
+                let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
+                    pod_img,
+                    r.x + 6.0,
+                    y + 16.0,
+                    r.w - 12.0,
+                    28.0,
+                );
+            }
+            draw_tag(ctx, r.x - 16.0, y - 14.0, "SELF-HEAL", "#7DD3FC");
+        }
+    }
+}
+
 fn draw_interactable(
     ctx: &CanvasRenderingContext2d,
     item: &crate::types::Interactable,
@@ -660,7 +860,19 @@ fn draw_interactable(
     match &item.kind {
         InteractableKind::PodStation => {
             if let Some(prop_img) = get_ready_img(assets, "prop_stations") {
-                draw_sprite_frame(ctx, prop_img, 0.0, 0.0, 128.0, 128.0, r.x - 6.0, r.y + 8.0, 56.0, 42.0, false);
+                draw_sprite_frame(
+                    ctx,
+                    prop_img,
+                    0.0,
+                    0.0,
+                    128.0,
+                    128.0,
+                    r.x - 6.0,
+                    r.y + 8.0,
+                    56.0,
+                    42.0,
+                    false,
+                );
             } else {
                 ctx.set_fill_style_str("#0F172A");
                 ctx.fill_rect(r.x, r.y + 32.0, r.w, r.h - 32.0);
@@ -679,7 +891,13 @@ fn draw_interactable(
                         48.0,
                     );
                 }
-                draw_tag(ctx, r.x - 10.0, r.y - 18.0 + bob, "GECKO SUIT [6s]", "#6EE7B7");
+                draw_tag(
+                    ctx,
+                    r.x - 10.0,
+                    r.y - 18.0 + bob,
+                    "GECKO SUIT [6s]",
+                    "#6EE7B7",
+                );
             } else {
                 draw_tag(ctx, r.x - 10.0, r.y - 6.0, "SUIT EQUIPPED", "#94A3B8");
             }
@@ -751,7 +969,7 @@ fn draw_interactable(
                 draw_tag(ctx, r.x - 18.0, r.y - 8.0, "ENV: PORT=8080", "#6EE7B7");
             }
         }
-        InteractableKind::KubeletGate | InteractableKind::ReplicaGate | InteractableKind::EtcdVaultGate => {
+        InteractableKind::KubeletGate | InteractableKind::EtcdVaultGate => {
             if item.active {
                 if let Some(door_img) = get_ready_img(assets, "door_metal_gate") {
                     let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
@@ -768,15 +986,21 @@ fn draw_interactable(
                     ctx.set_line_width(2.0);
                     ctx.stroke_rect(r.x, r.y, r.w, r.h);
                 }
-                let label = match item.kind {
-                    InteractableKind::KubeletGate => "METAL DOOR [KEY]",
-                    InteractableKind::ReplicaGate => "3/3 VAULT DOOR",
-                    _ => "etcd VAULT DOOR",
+                let label = if matches!(item.kind, InteractableKind::KubeletGate) {
+                    "METAL DOOR [KEY]"
+                } else {
+                    "etcd VAULT DOOR"
                 };
                 draw_tag(ctx, r.x - 24.0, r.y - 8.0, label, "#FCD34D");
             } else {
                 ctx.set_stroke_style_str("rgba(48, 186, 120, 0.45)");
                 ctx.stroke_rect(r.x, r.y, r.w, r.h);
+            }
+        }
+        InteractableKind::ReplicaGate => {
+            if item.active {
+                let open = deploy_door_open(item.triggered, item.timer);
+                draw_deploy_wall(ctx, r, assets, open);
             }
         }
         InteractableKind::ReplicaSetPad => {
@@ -786,6 +1010,13 @@ fn draw_interactable(
             ctx.set_fill_style_str(color);
             ctx.fill_rect(r.x + 4.0, r.y, r.w - 8.0, 6.0);
             draw_tag(ctx, r.x - 10.0, r.y - 8.0, "replicas: 3", color);
+        }
+        InteractableKind::DeployBay(_) | InteractableKind::DeployKey => {}
+        InteractableKind::Rocket => {
+            if item.active {
+                draw_rocket_sprite(ctx, r.x + r.w * 0.5, r.y, r.h, time, true);
+                draw_tag(ctx, r.x - 16.0, r.y - 14.0, "ROCKET", "#7DD3FC");
+            }
         }
         InteractableKind::PressurePlate(idx) => {
             let color = if item.triggered { "#30BA78" } else { "#F59E0B" };
@@ -812,7 +1043,19 @@ fn draw_interactable(
         InteractableKind::ServiceTotem => {
             let c = if item.triggered { "#30BA78" } else { "#38BDF8" };
             if let Some(prop_img) = get_ready_img(assets, "prop_stations") {
-                draw_sprite_frame(ctx, prop_img, 256.0, 0.0, 128.0, 128.0, r.x - 8.0, r.y - 8.0, 56.0, 56.0, false);
+                draw_sprite_frame(
+                    ctx,
+                    prop_img,
+                    256.0,
+                    0.0,
+                    128.0,
+                    128.0,
+                    r.x - 8.0,
+                    r.y - 8.0,
+                    56.0,
+                    56.0,
+                    false,
+                );
             } else {
                 ctx.set_fill_style_str("#0F172A");
                 ctx.fill_rect(r.x, r.y, r.w, r.h);
@@ -824,7 +1067,11 @@ fn draw_interactable(
         }
         InteractableKind::RouteBadge(route) => {
             if item.active {
-                let c = if route == "/api" { "#38BDF8" } else { "#30BA78" };
+                let c = if route == "/api" {
+                    "#38BDF8"
+                } else {
+                    "#30BA78"
+                };
                 let bob = (time * 4.5).sin() * 4.0;
                 ctx.set_fill_style_str(c);
                 ctx.fill_rect(r.x, r.y + bob, r.w, r.h);
@@ -833,7 +1080,11 @@ fn draw_interactable(
         }
         InteractableKind::IngressGate { route } => {
             if item.active {
-                let c = if route == "/api" { "#38BDF8" } else { "#30BA78" };
+                let c = if route == "/api" {
+                    "#38BDF8"
+                } else {
+                    "#30BA78"
+                };
                 ctx.set_fill_style_str("rgba(15,23,42,0.75)");
                 ctx.fill_rect(r.x, r.y, r.w, r.h);
                 ctx.set_stroke_style_str(c);
@@ -856,13 +1107,31 @@ fn draw_interactable(
                 let bob = (time * 4.0).sin() * 4.0;
                 ctx.set_fill_style_str("#F59E0B");
                 ctx.fill_rect(r.x, r.y + bob, r.w, r.h);
-                draw_tag(ctx, r.x - 8.0, r.y + bob - 6.0, &format!("DATA KEY #{}", idx + 1), "#FCD34D");
+                draw_tag(
+                    ctx,
+                    r.x - 8.0,
+                    r.y + bob - 6.0,
+                    &format!("DATA KEY #{}", idx + 1),
+                    "#FCD34D",
+                );
             }
         }
         InteractableKind::PvChest(idx) => {
             let c = if item.triggered { "#30BA78" } else { "#94A3B8" };
             if let Some(prop_img) = get_ready_img(assets, "prop_stations") {
-                draw_sprite_frame(ctx, prop_img, 128.0, 0.0, 128.0, 128.0, r.x - 6.0, r.y - 6.0, 54.0, 54.0, false);
+                draw_sprite_frame(
+                    ctx,
+                    prop_img,
+                    128.0,
+                    0.0,
+                    128.0,
+                    128.0,
+                    r.x - 6.0,
+                    r.y - 6.0,
+                    54.0,
+                    54.0,
+                    false,
+                );
             } else {
                 ctx.set_fill_style_str("#334155");
                 ctx.fill_rect(r.x, r.y, r.w, r.h);
@@ -873,7 +1142,13 @@ fn draw_interactable(
                 ctx.fill_rect(r.x + r.w * 0.4, r.y + r.h, 8.0, 18.0);
             }
             let status = if item.triggered { "BOUND" } else { "PV [E]" };
-            draw_tag(ctx, r.x - 6.0, r.y - 8.0, &format!("PV#{} {status}", idx + 1), c);
+            draw_tag(
+                ctx,
+                r.x - 6.0,
+                r.y - 8.0,
+                &format!("PV#{} {status}", idx + 1),
+                c,
+            );
         }
         InteractableKind::SecretKeycard => {
             if item.active {
@@ -952,7 +1227,11 @@ fn draw_interactable(
             ctx.fill();
 
             if let Some(portal_img) = get_ready_img(assets, portal_key) {
-                let hover = if locked { 0.0 } else { (time * 3.0).sin() * 2.5 };
+                let hover = if locked {
+                    0.0
+                } else {
+                    (time * 3.0).sin() * 2.5
+                };
                 ctx.set_global_alpha(if locked { 0.45 } else { 1.0 });
                 let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
                     portal_img,
@@ -1183,20 +1462,29 @@ fn draw_topdown_plaza_floor(
     }
 
     // 2. Animated PCB Bus Traces & Power-Up Illumination over Server Socket Bays
-    let draw_floor_zone = |x: f64, y: f64, w: f64, h: f64, title: &str, sub: &str, online: bool, color: &str| {
-        ctx.set_global_alpha(if online { 0.88 } else { 0.55 });
-        ctx.set_fill_style_str(if online { "rgba(12, 50, 44, 0.38)" } else { "rgba(2, 6, 23, 0.45)" });
-        ctx.fill_rect(x, y, w, h);
-        ctx.set_stroke_style_str(if online { color } else { "#334155" });
-        ctx.set_line_width(if online { 2.6 } else { 1.2 });
-        ctx.stroke_rect(x, y, w, h);
-        ctx.set_font("bold 15px 'VT323', 'Courier New', monospace");
-        ctx.set_fill_style_str(if online { color } else { "#94A3B8" });
-        let _ = ctx.fill_text(title, x + 12.0, y + 22.0);
-        ctx.set_font("bold 13px 'VT323', 'Courier New', monospace");
-        let _ = ctx.fill_text(if online { sub } else { "BAY POWER: OFFLINE" }, x + 12.0, y + 40.0);
-        ctx.set_global_alpha(1.0);
-    };
+    let draw_floor_zone =
+        |x: f64, y: f64, w: f64, h: f64, title: &str, sub: &str, online: bool, color: &str| {
+            ctx.set_global_alpha(if online { 0.88 } else { 0.55 });
+            ctx.set_fill_style_str(if online {
+                "rgba(12, 50, 44, 0.38)"
+            } else {
+                "rgba(2, 6, 23, 0.45)"
+            });
+            ctx.fill_rect(x, y, w, h);
+            ctx.set_stroke_style_str(if online { color } else { "#334155" });
+            ctx.set_line_width(if online { 2.6 } else { 1.2 });
+            ctx.stroke_rect(x, y, w, h);
+            ctx.set_font("bold 15px 'VT323', 'Courier New', monospace");
+            ctx.set_fill_style_str(if online { color } else { "#94A3B8" });
+            let _ = ctx.fill_text(title, x + 12.0, y + 22.0);
+            ctx.set_font("bold 13px 'VT323', 'Courier New', monospace");
+            let _ = ctx.fill_text(
+                if online { sub } else { "BAY POWER: OFFLINE" },
+                x + 12.0,
+                y + 40.0,
+            );
+            ctx.set_global_alpha(1.0);
+        };
 
     let draw_floor_pipe = |x1: f64, y1: f64, x2: f64, y2: f64, active: bool, color: &str| {
         ctx.set_global_alpha(if active { 0.92 } else { 0.22 });
@@ -1225,10 +1513,46 @@ fn draw_topdown_plaza_floor(
     draw_floor_pipe(600.0, 213.0, 600.0, 545.0, w4, "#C084FC");
 
     // 4 Server Socket Bay Architectural Overlays
-    draw_floor_zone(70.0, 240.0, 265.0, 280.0, "INGRESS + SERVICE BUS", "Ingress & ClusterIP ONLINE", w3, "#38BDF8");
-    draw_floor_zone(410.0, 58.0, 380.0, 155.0, "CONTROL PLANE SOCKET", "API Server + Scheduler + Controller ONLINE", w2, "#30BA78");
-    draw_floor_zone(845.0, 240.0, 285.0, 280.0, "WORKER NODE BLADES", "Kubelet + Pods Running ONLINE", w1, "#30BA78");
-    draw_floor_zone(410.0, 545.0, 380.0, 155.0, "ETCD & PERSISTENT ARRAY", "etcd + PersistentVolumes BOUND", w4, "#C084FC");
+    draw_floor_zone(
+        70.0,
+        240.0,
+        265.0,
+        280.0,
+        "INGRESS + SERVICE BUS",
+        "Ingress & ClusterIP ONLINE",
+        w3,
+        "#38BDF8",
+    );
+    draw_floor_zone(
+        410.0,
+        58.0,
+        380.0,
+        155.0,
+        "CONTROL PLANE SOCKET",
+        "API Server + Scheduler + Controller ONLINE",
+        w2,
+        "#30BA78",
+    );
+    draw_floor_zone(
+        845.0,
+        240.0,
+        285.0,
+        280.0,
+        "WORKER NODE BLADES",
+        "Kubelet + Pods Running ONLINE",
+        w1,
+        "#30BA78",
+    );
+    draw_floor_zone(
+        410.0,
+        545.0,
+        380.0,
+        155.0,
+        "ETCD & PERSISTENT ARRAY",
+        "etcd + PersistentVolumes BOUND",
+        w4,
+        "#C084FC",
+    );
 
     // Center Rancher CPU Socket Ring
     let all_done = w1 && w2 && w3 && w4;
@@ -1324,7 +1648,11 @@ fn draw_enemy(
     // Applying patch blinking state (2.0s ContainerCreating transition: green pod <-> blue pod)
     if enemy.applying_timer > 0.0 {
         let blink_green = ((time * 18.0).sin()) > 0.0;
-        let key = if blink_green { "pod_healthy" } else { "pod_applying" };
+        let key = if blink_green {
+            "pod_healthy"
+        } else {
+            "pod_applying"
+        };
         if let Some(pod_img) = get_ready_img(assets, key) {
             let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
                 pod_img,
@@ -1404,7 +1732,10 @@ fn draw_enemy(
                 } else {
                     "OOMKilled".to_string()
                 };
-                (0.0, Some((txt, if enemy.aggro { "#EF4444" } else { "#FCA5A5" })))
+                (
+                    0.0,
+                    Some((txt, if enemy.aggro { "#EF4444" } else { "#FCA5A5" })),
+                )
             }
             EnemyKind::CrashLoopBackOff => {
                 let txt = if enemy.requires_env_config {
@@ -1422,8 +1753,16 @@ fn draw_enemy(
             0.0
         };
         let flip = enemy.vel.x < -1.0;
-        let dw = if enemy.kind == EnemyKind::TrafficSpike { 28.0 } else { 48.0 };
-        let dh = if enemy.kind == EnemyKind::TrafficSpike { 28.0 } else { 48.0 };
+        let dw = if enemy.kind == EnemyKind::TrafficSpike {
+            28.0
+        } else {
+            48.0
+        };
+        let dh = if enemy.kind == EnemyKind::TrafficSpike {
+            28.0
+        } else {
+            48.0
+        };
         let dx = r.x + (r.w - dw) * 0.5 + jitter;
         let dy = r.y + (r.h - dh);
         if enemy.aggro {
@@ -1502,7 +1841,13 @@ fn draw_clone(
         ctx.fill_rect(clone.pos.x - 4.0, clone.drone_drop_y, 36.0, 10.0);
         ctx.set_fill_style_str("#0075A8");
         ctx.fill_rect(clone.pos.x + 6.0, clone.drone_drop_y + 10.0, 16.0, 12.0);
-        draw_tag(ctx, clone.pos.x - 14.0, clone.drone_drop_y - 6.0, "SELF-HEAL", "#7DD3FC");
+        draw_tag(
+            ctx,
+            clone.pos.x - 14.0,
+            clone.drone_drop_y - 6.0,
+            "SELF-HEAL",
+            "#7DD3FC",
+        );
         return;
     }
 
@@ -1525,6 +1870,9 @@ fn draw_geeko(
         return;
     }
 
+    if player.has_rocket {
+        draw_rocket_pack(ctx, player, time);
+    }
     draw_geeko_body(ctx, player, false, assets);
 
     // Pod Astronaut Suit countdown timer (World 1)
@@ -1561,13 +1909,8 @@ fn draw_geeko(
 
     if player.has_latest_image {
         if let Some(icon) = get_ready_img(assets, "icon_container_image") {
-            let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
-                icon,
-                hand_x,
-                hand_y,
-                24.0,
-                24.0,
-            );
+            let _ = ctx
+                .draw_image_with_html_image_element_and_dw_and_dh(icon, hand_x, hand_y, 24.0, 24.0);
         } else {
             ctx.set_fill_style_str("#0284C7");
             ctx.fill_rect(hand_x, hand_y, 18.0, 18.0);
@@ -1575,16 +1918,17 @@ fn draw_geeko(
             ctx.set_line_width(2.0);
             ctx.stroke_rect(hand_x, hand_y, 18.0, 18.0);
         }
-        draw_tag(ctx, player.pos.x - 16.0, player.pos.y - 22.0, "[app:latest]", "#6EE7B7");
+        draw_tag(
+            ctx,
+            player.pos.x - 16.0,
+            player.pos.y - 22.0,
+            "[app:latest]",
+            "#6EE7B7",
+        );
     } else if player.has_env_config {
         if let Some(icon) = get_ready_img(assets, "icon_env_config") {
-            let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
-                icon,
-                hand_x,
-                hand_y,
-                24.0,
-                24.0,
-            );
+            let _ = ctx
+                .draw_image_with_html_image_element_and_dw_and_dh(icon, hand_x, hand_y, 24.0, 24.0);
         } else {
             ctx.set_fill_style_str("#065F46");
             ctx.fill_rect(hand_x, hand_y, 18.0, 18.0);
@@ -1592,7 +1936,44 @@ fn draw_geeko(
             ctx.set_line_width(2.0);
             ctx.stroke_rect(hand_x, hand_y, 18.0, 18.0);
         }
-        draw_tag(ctx, player.pos.x - 18.0, player.pos.y - 22.0, "[ENV:8080]", "#6EE7B7");
+        draw_tag(
+            ctx,
+            player.pos.x - 18.0,
+            player.pos.y - 22.0,
+            "[ENV:8080]",
+            "#6EE7B7",
+        );
+    } else if player.carrying_pod_id.is_some() {
+        if let Some(pod_img) = get_ready_img(assets, "pod_healthy") {
+            let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
+                pod_img,
+                hand_x - 4.0,
+                hand_y - 8.0,
+                32.0,
+                32.0,
+            );
+        } else {
+            ctx.set_fill_style_str("#166534");
+            ctx.fill_rect(hand_x, hand_y, 22.0, 22.0);
+            ctx.set_stroke_style_str("#30BA78");
+            ctx.stroke_rect(hand_x, hand_y, 22.0, 22.0);
+        }
+        draw_tag(
+            ctx,
+            player.pos.x - 18.0,
+            player.pos.y - 22.0,
+            "HOLDING POD",
+            "#6EE7B7",
+        );
+    } else if player.has_deploy_key {
+        draw_deploy_key(ctx, &Rect::new(hand_x, hand_y, 18.0, 32.0), time);
+        draw_tag(
+            ctx,
+            player.pos.x - 8.0,
+            player.pos.y - 22.0,
+            "KEY",
+            "#FDE047",
+        );
     } else if player.has_battery {
         ctx.set_fill_style_str("#FBBF24");
         ctx.begin_path();
@@ -1600,14 +1981,94 @@ fn draw_geeko(
         ctx.fill();
         ctx.fill_rect(hand_x + 9.0, hand_y + 7.0, 11.0, 4.0);
         ctx.fill_rect(hand_x + 15.0, hand_y + 11.0, 3.0, 4.0);
-        draw_tag(ctx, player.pos.x - 14.0, player.pos.y - 22.0, "[SECRET KEY]", "#FDE047");
+        draw_tag(
+            ctx,
+            player.pos.x - 14.0,
+            player.pos.y - 22.0,
+            "[SECRET KEY]",
+            "#FDE047",
+        );
     } else if let Some(route) = &player.route_badge {
-        draw_tag(ctx, player.pos.x - 4.0, player.pos.y - 20.0, route, "#38BDF8");
+        draw_tag(
+            ctx,
+            player.pos.x - 4.0,
+            player.pos.y - 20.0,
+            route,
+            "#38BDF8",
+        );
     } else if let Some(k) = player.carrying_key {
-        draw_tag(ctx, player.pos.x - 4.0, player.pos.y - 20.0, &format!("KEY#{}", k + 1), "#FCD34D");
+        draw_tag(
+            ctx,
+            player.pos.x - 4.0,
+            player.pos.y - 20.0,
+            &format!("KEY#{}", k + 1),
+            "#FCD34D",
+        );
     } else if player.has_secret {
-        draw_tag(ctx, player.pos.x - 8.0, player.pos.y - 20.0, "SECRET", "#D8B4FE");
+        draw_tag(
+            ctx,
+            player.pos.x - 8.0,
+            player.pos.y - 20.0,
+            "SECRET",
+            "#D8B4FE",
+        );
     }
+}
+
+fn draw_rocket_sprite(
+    ctx: &CanvasRenderingContext2d,
+    cx: f64,
+    top: f64,
+    body_h: f64,
+    time: f64,
+    lit: bool,
+) {
+    let body_w = 12.0;
+    ctx.set_fill_style_str("#E0F2FE");
+    ctx.begin_path();
+    let _ = ctx.move_to(cx, top);
+    let _ = ctx.line_to(cx - body_w * 0.55, top + 10.0);
+    let _ = ctx.line_to(cx + body_w * 0.55, top + 10.0);
+    ctx.fill();
+    ctx.set_fill_style_str("#0369A1");
+    ctx.fill_rect(cx - body_w * 0.5, top + 8.0, body_w, body_h - 14.0);
+    ctx.set_fill_style_str("#7DD3FC");
+    ctx.fill_rect(cx - body_w * 0.5, top + 12.0, body_w, 4.0);
+    ctx.set_fill_style_str("#0284C7");
+    ctx.begin_path();
+    let _ = ctx.move_to(cx - body_w * 0.5, top + body_h - 10.0);
+    let _ = ctx.line_to(cx - body_w, top + body_h);
+    let _ = ctx.line_to(cx - body_w * 0.15, top + body_h - 4.0);
+    ctx.fill();
+    ctx.begin_path();
+    let _ = ctx.move_to(cx + body_w * 0.5, top + body_h - 10.0);
+    let _ = ctx.line_to(cx + body_w, top + body_h);
+    let _ = ctx.line_to(cx + body_w * 0.15, top + body_h - 4.0);
+    ctx.fill();
+    if lit {
+        let flick = (time * 24.0).sin().abs();
+        let flame = 8.0 + flick * 10.0;
+        ctx.set_fill_style_str("#F97316");
+        ctx.begin_path();
+        let _ = ctx.move_to(cx - 4.0, top + body_h - 2.0);
+        let _ = ctx.line_to(cx + 4.0, top + body_h - 2.0);
+        let _ = ctx.line_to(cx, top + body_h + flame);
+        ctx.fill();
+        ctx.set_fill_style_str("#FDE047");
+        ctx.begin_path();
+        let _ = ctx.move_to(cx - 2.0, top + body_h - 1.0);
+        let _ = ctx.line_to(cx + 2.0, top + body_h - 1.0);
+        let _ = ctx.line_to(cx, top + body_h + flame * 0.55);
+        ctx.fill();
+    }
+}
+
+fn draw_rocket_pack(ctx: &CanvasRenderingContext2d, player: &Player, time: f64) {
+    let dir = if player.facing >= 0.0 { 1.0 } else { -1.0 };
+    let flying = player.rocket_flight && !player.grounded;
+    let cx = player.pos.x + player.size.x * 0.5 - dir * 10.0;
+    let top = player.pos.y + 4.0;
+    draw_rocket_sprite(ctx, cx, top, player.size.y - 4.0, time, flying);
 }
 
 fn draw_geeko_body(
@@ -1625,7 +2086,11 @@ fn draw_geeko_body(
             };
             ctx.set_global_alpha(blink_alpha);
             let frame = if !player.grounded {
-                if player.vel.y < 0.0 { 3.0 } else { 4.0 }
+                if player.vel.y < 0.0 {
+                    3.0
+                } else {
+                    4.0
+                }
             } else if player.vel.x.abs() > 15.0 || player.vel.y.abs() > 15.0 {
                 if ((player.anim_time * 9.0) as usize) % 2 == 0 {
                     1.0
@@ -1661,7 +2126,11 @@ fn draw_geeko_body(
         let frame = if player.in_mech {
             5.0
         } else if !player.grounded {
-            if player.vel.y < 0.0 { 3.0 } else { 4.0 }
+            if player.vel.y < 0.0 {
+                3.0
+            } else {
+                4.0
+            }
         } else if (player.vel.x.abs() > 15.0 || player.vel.y.abs() > 15.0) || is_clone {
             if ((player.anim_time * 9.0) as usize) % 2 == 0 {
                 1.0
@@ -1710,7 +2179,13 @@ fn draw_geeko_body(
     ctx.set_stroke_style_str(if is_clone { "#38BDF8" } else { "#30BA78" });
     ctx.set_line_width(4.0);
     ctx.begin_path();
-    let _ = ctx.arc(tail_x, py + h - 10.0 + tail_wag, 6.0, 0.0, std::f64::consts::PI * 1.45);
+    let _ = ctx.arc(
+        tail_x,
+        py + h - 10.0 + tail_wag,
+        6.0,
+        0.0,
+        std::f64::consts::PI * 1.45,
+    );
     ctx.stroke();
 
     ctx.set_fill_style_str(if is_clone { "#0EA5E9" } else { "#30BA78" });
@@ -1883,11 +2358,35 @@ fn draw_arcade_hud(
     ctx.set_line_width(2.2);
     ctx.stroke_rect(bx, by, bw, bh);
 
+    // Compact GAS tank on the right. Appears once the rocket is equipped.
+    let stats_y = by + 24.0;
+    if player.has_rocket {
+        let gw = 120.0;
+        let gh = 11.0;
+        let gx = CANVAS_W - 16.0 - gw;
+        let gy = y0 + 16.0;
+        let gpct = player.gas.clamp(0.0, 1.0);
+        ctx.set_font("bold 9px 'Press Start 2P', 'Courier New', monospace");
+        ctx.set_fill_style_str("#020617");
+        let _ = ctx.fill_text("GAS", gx + 1.5, gy - 3.0);
+        ctx.set_fill_style_str("#7DD3FC");
+        let _ = ctx.fill_text("GAS", gx, gy - 4.5);
+        ctx.set_fill_style_str("#082F49");
+        ctx.fill_rect(gx, gy, gw, gh);
+        ctx.set_fill_style_str(if gpct > 0.2 { "#38BDF8" } else { "#0284C7" });
+        ctx.fill_rect(gx + 1.5, gy + 1.5, (gw - 3.0) * gpct, gh - 3.0);
+        ctx.set_fill_style_str("rgba(255,255,255,0.35)");
+        ctx.fill_rect(gx + 1.5, gy + 1.5, (gw - 3.0) * gpct, 2.5);
+        ctx.set_stroke_style_str("#F8FAFC");
+        ctx.set_line_width(1.5);
+        ctx.stroke_rect(gx, gy, gw, gh);
+    }
+
     // 3 Lives (K8s-Heart icons + x N) + Score + Coins right underneath
     if !level.is_top_down {
         for i in 0..3_u8 {
             let hx = bx + (i as f64) * 20.0;
-            let hy = by + 24.0;
+            let hy = stats_y;
             let alive = i < player.lives;
             ctx.set_fill_style_str(if alive { "#30BA78" } else { "#334155" });
             ctx.begin_path();
@@ -1905,7 +2404,7 @@ fn draw_arcade_hud(
         draw_tag(
             ctx,
             bx + 62.0,
-            by + 35.0,
+            stats_y + 11.0,
             &format!("x{}", player.lives),
             "#A7F3D0",
         );
@@ -1913,10 +2412,15 @@ fn draw_arcade_hud(
 
     // Score & Kube Coins badge
     let score_x = if level.is_top_down { bx } else { bx + 98.0 };
+    let score_y = if level.is_top_down {
+        by + 35.0
+    } else {
+        stats_y + 11.0
+    };
     draw_tag(
         ctx,
         score_x,
-        by + 35.0,
+        score_y,
         &format!("PTS {:05}", score),
         "#FDE047",
     );
@@ -1924,7 +2428,7 @@ fn draw_arcade_hud(
         let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
             coin_img,
             score_x + 76.0,
-            by + 20.0,
+            score_y - 15.0,
             18.0,
             18.0,
         );
@@ -1932,7 +2436,7 @@ fn draw_arcade_hud(
     draw_tag(
         ctx,
         score_x + 97.0,
-        by + 35.0,
+        score_y,
         &format!("x{:02}", coins),
         "#FDE047",
     );
@@ -1961,6 +2465,153 @@ fn draw_arcade_hud(
             ctx.set_global_alpha(1.0);
         }
     }
+}
+
+fn draw_deploy_wall(
+    ctx: &CanvasRenderingContext2d,
+    r: &Rect,
+    assets: &HashMap<String, HtmlImageElement>,
+    open: f64,
+) {
+    let door_h = DEPLOY_DOOR_H.min(r.h);
+    let door_y = r.y + r.h - door_h;
+    let wall_h = (door_y - r.y).max(0.0);
+    let slide = door_h * open.clamp(0.0, 1.0);
+    if wall_h > 0.0 {
+        ctx.set_fill_style_str("#0F172A");
+        ctx.fill_rect(r.x, r.y, r.w, wall_h);
+        ctx.set_fill_style_str("#334155");
+        ctx.fill_rect(r.x + 5.0, r.y, (r.w - 10.0).max(0.0), wall_h);
+        ctx.set_fill_style_str("#F59E0B");
+        ctx.fill_rect(r.x, r.y, 5.0, wall_h);
+        ctx.fill_rect(r.x + r.w - 5.0, r.y, 5.0, wall_h);
+        ctx.set_stroke_style_str("#F59E0B");
+        ctx.set_line_width(2.0);
+        let mut y = r.y - r.w;
+        while y < door_y {
+            ctx.begin_path();
+            ctx.move_to(r.x + 6.0, y);
+            ctx.line_to(r.x + r.w - 6.0, y + r.w * 0.8);
+            ctx.stroke();
+            y += 22.0;
+        }
+    }
+    let drawn_y = door_y - slide;
+    if let Some(door_img) = get_ready_img(assets, "door_metal_gate") {
+        let _ = ctx.draw_image_with_html_image_element_and_dw_and_dh(
+            door_img,
+            r.x - 8.0,
+            drawn_y,
+            r.w + 16.0,
+            door_h,
+        );
+    } else {
+        ctx.set_fill_style_str("#334155");
+        ctx.fill_rect(r.x, drawn_y, r.w, door_h);
+        ctx.set_stroke_style_str("#F59E0B");
+        ctx.stroke_rect(r.x, drawn_y, r.w, door_h);
+    }
+    if open < 0.08 {
+        let kx = r.x + r.w * 0.5;
+        let ky = drawn_y + door_h * 0.55;
+        ctx.set_fill_style_str("#FBBF24");
+        ctx.begin_path();
+        let _ = ctx.arc(kx, ky, 5.0, 0.0, std::f64::consts::TAU);
+        ctx.fill();
+        ctx.set_fill_style_str("#0F172A");
+        ctx.begin_path();
+        let _ = ctx.arc(kx, ky, 2.0, 0.0, std::f64::consts::TAU);
+        ctx.fill();
+        ctx.fill_rect(kx - 1.2, ky, 2.4, 7.0);
+    }
+    let label = if open > 0.95 { "OPEN" } else { "DEPLOY GATE" };
+    draw_tag(ctx, r.x - 24.0, door_y - 8.0, label, "#FCD34D");
+}
+
+fn draw_deploy_key(ctx: &CanvasRenderingContext2d, r: &Rect, time: f64) {
+    let bob = (time * 4.0).sin() * 3.0;
+    let x = r.x;
+    let y = r.y + bob;
+    ctx.set_fill_style_str("#FBBF24");
+    ctx.begin_path();
+    let _ = ctx.arc(x + 7.0, y + 8.0, 6.5, 0.0, std::f64::consts::TAU);
+    ctx.fill();
+    ctx.set_fill_style_str("#0F172A");
+    ctx.begin_path();
+    let _ = ctx.arc(x + 7.0, y + 8.0, 2.4, 0.0, std::f64::consts::TAU);
+    ctx.fill();
+    ctx.set_fill_style_str("#FBBF24");
+    ctx.fill_rect(x + 12.0, y + 6.0, 12.0, 3.5);
+    ctx.fill_rect(x + 18.0, y + 9.5, 2.5, 4.5);
+    ctx.fill_rect(x + 21.5, y + 9.5, 2.5, 3.5);
+}
+
+/// Big bouncing arrow, Final Fight style, aimed at the next empty dock.
+fn draw_deploy_arrow(
+    ctx: &CanvasRenderingContext2d,
+    level: &LevelData,
+    player: &Player,
+    deploy: &DeploymentCrate,
+    time: f64,
+) {
+    if player.carrying_pod_id.is_none() || deploy.phase != DeployPhase::Filling {
+        return;
+    }
+    let target = level
+        .interactables
+        .iter()
+        .find_map(|item| match item.kind {
+            InteractableKind::DeployBay(idx)
+                if !deploy.filled.get(idx as usize).copied().unwrap_or(true) =>
+            {
+                Some(item.rect.center())
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| Vec2::new(1893.0, 100.0));
+    let from = Vec2::new(
+        player.pos.x + player.size.x * 0.5,
+        player.pos.y + player.size.y * 0.35,
+    );
+    let dx = target.x - from.x;
+    let dy = target.y - from.y;
+    let len = (dx * dx + dy * dy).sqrt();
+    if len < 70.0 {
+        return;
+    }
+    let bob = (time * 7.5).sin() * 8.0;
+    let pulse = 1.0 + (time * 7.5).sin() * 0.05;
+    let dist = 46.0 + bob;
+    let ox = from.x + dx / len * dist;
+    let oy = from.y + dy / len * dist;
+    ctx.save();
+    let _ = ctx.translate(ox, oy);
+    let _ = ctx.rotate(dy.atan2(dx));
+    let _ = ctx.scale(pulse, pulse);
+    ctx.set_fill_style_str("rgba(0, 0, 0, 0.4)");
+    arrow_path(ctx, 2.0, 2.0);
+    ctx.fill();
+    ctx.set_fill_style_str("#FACC15");
+    arrow_path(ctx, 0.0, 0.0);
+    ctx.fill();
+    ctx.set_stroke_style_str("#1C1917");
+    ctx.set_line_width(3.5);
+    ctx.stroke();
+    ctx.set_fill_style_str("rgba(255, 255, 255, 0.7)");
+    ctx.fill_rect(-24.0, -7.0, 24.0, 3.0);
+    ctx.restore();
+}
+
+fn arrow_path(ctx: &CanvasRenderingContext2d, ox: f64, oy: f64) {
+    ctx.begin_path();
+    ctx.move_to(-28.0 + ox, -8.0 + oy);
+    ctx.line_to(2.0 + ox, -8.0 + oy);
+    ctx.line_to(2.0 + ox, -17.0 + oy);
+    ctx.line_to(30.0 + ox, 0.0 + oy);
+    ctx.line_to(2.0 + ox, 17.0 + oy);
+    ctx.line_to(2.0 + ox, 8.0 + oy);
+    ctx.line_to(-28.0 + ox, 8.0 + oy);
+    ctx.close_path();
 }
 
 fn draw_tag(ctx: &CanvasRenderingContext2d, x: f64, y: f64, text: &str, color: &str) {
