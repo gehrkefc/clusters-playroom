@@ -14,6 +14,7 @@ export const gameengine_set_canvas_pixels: (a: number, b: number, c: number) => 
 export const gameengine_set_completed_worlds: (a: number, b: number, c: number) => void;
 export const gameengine_set_muted: (a: number, b: number) => void;
 export const gameengine_set_saved_stats: (a: number, b: number, c: number) => void;
+export const gameengine_set_upgrades: (a: number, b: number, c: number, d: number) => void;
 export const gameengine_tick: (a: number, b: number) => any;
 export const __wbindgen_exn_store: (a: number) => void;
 export const __externref_table_alloc: () => number;

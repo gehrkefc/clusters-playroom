@@ -7,15 +7,29 @@ pub fn build() -> LevelData {
         subtitle: "Top-Down Hub — Walk to any District Portal & press [E]".to_string(),
         theme: "control-plane-plaza".to_string(),
         is_top_down: true,
+        is_belt_scroller: false,
         width: 1200.0,
         height: 760.0,
         spawn: Vec2::new(586.0, 444.0),
         tiles: vec![
-            // Outer Server Chassis Guard Walls
-            Tile::solid(0.0, 0.0, 1200.0, 26.0),
-            Tile::solid(0.0, 734.0, 1200.0, 26.0),
-            Tile::solid(0.0, 26.0, 26.0, 708.0),
-            Tile::solid(1174.0, 26.0, 26.0, 708.0),
+            // Astro-Bot Walkway ("Calçadas") Collision Boundaries (1200x760)
+            // Outer limits
+            Tile::solid(0.0, 0.0, 1200.0, 90.0),
+            Tile::solid(0.0, 670.0, 1200.0, 90.0),
+            Tile::solid(0.0, 90.0, 180.0, 580.0),
+            Tile::solid(1020.0, 90.0, 180.0, 580.0),
+            // North-West void corners (around Plaza 420..780 x 270..490 and N/W walkways)
+            Tile::solid(180.0, 90.0, 350.0, 180.0),
+            Tile::solid(180.0, 270.0, 240.0, 50.0),
+            // North-East void corners
+            Tile::solid(670.0, 90.0, 350.0, 180.0),
+            Tile::solid(780.0, 270.0, 240.0, 50.0),
+            // South-West void corners
+            Tile::solid(180.0, 440.0, 240.0, 50.0),
+            Tile::solid(180.0, 490.0, 350.0, 180.0),
+            // South-East void corners
+            Tile::solid(780.0, 440.0, 240.0, 50.0),
+            Tile::solid(670.0, 490.0, 350.0, 180.0),
         ],
         enemies: vec![],
         interactables: vec![
@@ -25,7 +39,7 @@ pub fn build() -> LevelData {
                 rect: Rect::new(485.0, 430.0, 32.0, 32.0),
                 kind: InteractableKind::Npc {
                     name: "Cluster Architect".to_string(),
-                    line: "Welcome inside the Cluster Server Motherboard! Walk across the PCB bus lanes to each Socket Bay (East: Worker Nodes, North: Control Plane, West: Ingress, South: etcd Storage) and press [E] at the portals to restore the architecture!".to_string(),
+                    line: "Welcome to Control Plane Plaza! After the intern's kubectl delete, walk the raised walkways to each Portal [E]: 1) East: Pod Springs, 2) North: Subway of Replicas, 3) West: Ingress 3000, 4) South: Persistent Caverns, then Center: Rancher Frontier!".to_string(),
                     style: "yaml".to_string(),
                 },
                 active: true,
@@ -36,6 +50,14 @@ pub fn build() -> LevelData {
                 id: 2,
                 rect: Rect::new(685.0, 416.0, 48.0, 56.0),
                 kind: InteractableKind::MuseumTerminal,
+                active: true,
+                triggered: false,
+                timer: 0.0,
+            },
+            Interactable {
+                id: 8,
+                rect: Rect::new(442.0, 288.0, 52.0, 56.0),
+                kind: InteractableKind::ShopTerminal,
                 active: true,
                 triggered: false,
                 timer: 0.0,
@@ -58,7 +80,7 @@ pub fn build() -> LevelData {
                 rect: Rect::new(563.0, 118.0, 74.0, 86.0),
                 kind: InteractableKind::LevelPortal {
                     level_id: "deployment-speedway".to_string(),
-                    title: "W2: Deployment Speedway".to_string(),
+                    title: "W2: Subway of Replicas".to_string(),
                 },
                 active: true,
                 triggered: false,
@@ -70,7 +92,7 @@ pub fn build() -> LevelData {
                 rect: Rect::new(205.0, 336.0, 74.0, 86.0),
                 kind: InteractableKind::LevelPortal {
                     level_id: "ingress-highway".to_string(),
-                    title: "W3: Ingress Highway".to_string(),
+                    title: "W3: Ingress 3000".to_string(),
                 },
                 active: true,
                 triggered: false,
@@ -109,6 +131,8 @@ pub fn build() -> LevelData {
         rolling_wave_x: None,
         rolling_done: false,
         pv_keys_stored: [false, false],
+        ambush_bounds: None,
+        go_banner_timer: 0.0,
         boss: None,
     }
 }

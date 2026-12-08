@@ -9,6 +9,7 @@ pub fn build() -> LevelData {
         subtitle: "World 1 — Containers, Pods & Worker Nodes".to_string(),
         theme: "pod-springs".to_string(),
         is_top_down: false,
+        is_belt_scroller: false,
         width: 3080.0,
         height: 540.0,
         spawn: Vec2::new(60.0, 410.0),
@@ -268,8 +269,8 @@ pub fn build() -> LevelData {
                 id: 8,
                 rect: Rect::new(2940.0, 364.0, 44.0, 44.0),
                 kind: InteractableKind::GoalCore {
-                    title: "Worker Node & Pods Restored!".to_string(),
-                    takeaway: "Pods wrap your containers so they can run on a Worker Node. If a Pod breaks, don't panic—they're ephemeral and designed to be replaced!".to_string(),
+                    title: "Act I Complete: Worker Nodes & Pods Restored!".to_string(),
+                    takeaway: "Pods wrap your containers safely on a Worker Node. Next in Chapter 2 (Subway of Replicas): Friday traffic hits these healthy Pods—use ReplicaSets & Rolling Updates to survive!".to_string(),
                 },
                 active: true,
                 triggered: false,
@@ -283,6 +284,8 @@ pub fn build() -> LevelData {
         rolling_wave_x: None,
         rolling_done: false,
         pv_keys_stored: [false, false],
+        ambush_bounds: None,
+        go_banner_timer: 0.0,
         boss: None,
     }
 }

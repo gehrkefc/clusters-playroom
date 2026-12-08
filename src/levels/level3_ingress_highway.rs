@@ -5,10 +5,11 @@ use crate::types::{
 pub fn build() -> LevelData {
     LevelData {
         id: "ingress-highway".to_string(),
-        name: "Ingress Highway".to_string(),
+        name: "Ingress 3000".to_string(),
         subtitle: "World 3 — Services, kube-proxy & Ingress Routing".to_string(),
         theme: "ingress-highway".to_string(),
         is_top_down: false,
+        is_belt_scroller: false,
         width: 3250.0,
         height: 540.0,
         spawn: Vec2::new(60.0, 390.0),
@@ -46,17 +47,25 @@ pub fn build() -> LevelData {
             Tile::labeled(2970.0, 410.0, 280.0, 130.0, TileKind::Solid, "Gateway Core"),
         ],
         enemies: vec![
-            Enemy::basic(
-                1,
-                EnemyKind::OomKilled,
-                Vec2::new(1860.0, 394.0),
-                Vec2::new(78.0, 0.0),
-                Vec2::new(34.0, 36.0),
-                1810.0,
-                2100.0,
-                394.0,
-                0.0,
-            ),
+            {
+                let mut e = Enemy::basic(
+                    1,
+                    EnemyKind::OomKilled,
+                    Vec2::new(1860.0, 394.0),
+                    Vec2::new(95.0, 0.0),
+                    Vec2::new(36.0, 36.0),
+                    1790.0,
+                    2130.0,
+                    394.0,
+                    0.0,
+                );
+                e.pod_name = "api-router".to_string();
+                e.supports_oom_tune = true;
+                e.mem_mi = 384;
+                e.target_mem_mi = 512;
+                e.max_node_mem_mi = 1024;
+                e
+            },
             {
                 let mut e = Enemy::basic(
                     2,
@@ -73,8 +82,55 @@ pub fn build() -> LevelData {
                 e.requires_env_config = true;
                 e
             },
+            // Rogue 404 spike patrolling the IP bridge gap until ClusterIP locks it
+            {
+                let mut e = Enemy::basic(
+                    3,
+                    EnemyKind::TrafficSpike,
+                    Vec2::new(660.0, 305.0),
+                    Vec2::new(115.0, 0.0),
+                    Vec2::new(24.0, 24.0),
+                    480.0,
+                    1030.0,
+                    305.0,
+                    0.0,
+                );
+                e.pod_name = "404-storm".to_string();
+                e.is_crashloop_shot = true;
+                e
+            },
         ],
         interactables: vec![
+            Interactable {
+                id: 301,
+                rect: Rect::new(210.0, 0.0, 36.0, 540.0),
+                kind: InteractableKind::CrashLoopBriefingTrigger {
+                    modal_kind: "ingress_service".to_string(),
+                },
+                active: true,
+                triggered: false,
+                timer: 0.0,
+            },
+            Interactable {
+                id: 302,
+                rect: Rect::new(1210.0, 0.0, 36.0, 540.0),
+                kind: InteractableKind::CrashLoopBriefingTrigger {
+                    modal_kind: "ingress_routing".to_string(),
+                },
+                active: true,
+                triggered: false,
+                timer: 0.0,
+            },
+            Interactable {
+                id: 303,
+                rect: Rect::new(2305.0, 0.0, 36.0, 540.0),
+                kind: InteractableKind::CrashLoopBriefingTrigger {
+                    modal_kind: "ingress_fiber".to_string(),
+                },
+                active: true,
+                triggered: false,
+                timer: 0.0,
+            },
             Interactable {
                 id: 1,
                 rect: Rect::new(330.0, 394.0, 38.0, 46.0),
@@ -236,12 +292,15 @@ pub fn build() -> LevelData {
             },
         ],
         intro_tooltip: Some(
-            "World 3: Ingress Highway — Activate ClusterIP [E] to bridge shifting Pod IPs!".to_string(),
+            "Ingress 3000: Steer [A/D], Speed [W/S], pull beside Pods & PULSE [F/Space] to bind!"
+                .to_string(),
         ),
         service_bridge_active: false,
         rolling_wave_x: None,
         rolling_done: false,
         pv_keys_stored: [false, false],
+        ambush_bounds: None,
+        go_banner_timer: 0.0,
         boss: None,
     }
 }

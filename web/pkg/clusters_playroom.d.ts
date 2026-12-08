@@ -16,6 +16,7 @@ export class GameEngine {
     set_completed_worlds(completed_csv: string): void;
     set_muted(muted: boolean): void;
     set_saved_stats(coins: number, score: number): void;
+    set_upgrades(rapid_fire: boolean, extra_life: boolean, golden_aura: boolean): void;
     tick(dt_ms: number): any;
 }
 
@@ -36,6 +37,7 @@ export interface InitOutput {
     readonly gameengine_set_completed_worlds: (a: number, b: number, c: number) => void;
     readonly gameengine_set_muted: (a: number, b: number) => void;
     readonly gameengine_set_saved_stats: (a: number, b: number, c: number) => void;
+    readonly gameengine_set_upgrades: (a: number, b: number, c: number, d: number) => void;
     readonly gameengine_tick: (a: number, b: number) => any;
     readonly __wbindgen_exn_store: (a: number) => void;
     readonly __externref_table_alloc: () => number;

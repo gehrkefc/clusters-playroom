@@ -609,10 +609,135 @@ body {
   transform: scale(1.03);
 }
 
+.ing-pipeline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ing-box {
+  flex: 1 1 135px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1.5px solid #334155;
+  border-radius: 8px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: opacity 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.ing-box strong {
+  color: #f8fafc;
+  font-size: 0.96rem;
+}
+
+.ing-box small {
+  color: #94a3b8;
+  font-size: 0.85rem;
+}
+
+.ing-boss-row {
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(127, 29, 29, 0.25);
+  border: 1.5px solid #ef4444;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ing-bug {
+  color: #fecaca;
+  font-size: 0.92rem;
+}
+
+.ing-fixes {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pod-diagram.focus-service .ing-client,
+.pod-diagram.focus-service .ing-edge,
+.pod-diagram.focus-service .ing-boss-row {
+  opacity: 0.28;
+  filter: grayscale(0.75);
+}
+
+.pod-diagram.focus-service .ing-svc,
+.pod-diagram.focus-service .ing-pods {
+  border: 2px solid #30ba78;
+  box-shadow: 0 0 16px rgba(48, 186, 120, 0.6);
+}
+
+.pod-diagram.focus-ingress .ing-pods,
+.pod-diagram.focus-ingress .ing-boss-row {
+  opacity: 0.28;
+  filter: grayscale(0.75);
+}
+
+.pod-diagram.focus-ingress .ing-edge {
+  border: 2px solid #38bdf8;
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.65);
+}
+
+.pod-diagram.focus-boss .ing-client,
+.pod-diagram.focus-boss .ing-svc,
+.pod-diagram.focus-boss .ing-pods {
+  opacity: 0.32;
+  filter: grayscale(0.65);
+}
+
+.pod-diagram.focus-boss .ing-edge,
+.pod-diagram.focus-boss .ing-boss-row {
+  border: 2px solid #fbbf24;
+  box-shadow: 0 0 16px rgba(239, 68, 68, 0.55);
+}
+
 .yaml-explain {
   font-size: 1.22rem;
   line-height: 1.4;
   color: #e2e8f0;
+}
+
+.yaml-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.yaml-box {
+  background: #1e293b;
+  border-left: 4px solid #38bdf8;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 1.1rem;
+  line-height: 1.3;
+  color: #e2e8f0;
+}
+
+.yaml-box.story { border-left-color: #f59e0b; }
+.yaml-box.k8s { border-left-color: #30ba78; }
+.yaml-box.action { border-left-color: #38bdf8; }
+
+.yaml-box p {
+  margin: 0;
+}
+
+.pod-diagram.focus-storage .stor-pod,
+.pod-diagram.focus-storage .stor-pv {
+  border: 2px solid #30ba78;
+  box-shadow: 0 0 14px rgba(48, 186, 120, 0.55);
+}
+
+.pod-diagram.focus-secret-vault .stor-sec,
+.pod-diagram.focus-secret-vault .stor-etcd {
+  border: 2px solid #c084fc;
+  box-shadow: 0 0 14px rgba(192, 132, 252, 0.6);
 }
 
 .yaml-diff {

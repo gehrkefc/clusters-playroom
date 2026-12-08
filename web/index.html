@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=story3" />
 </head>
 <body>
   <div id="app">
@@ -40,11 +40,11 @@
             <div class="crawl-content">
               <p id="crawl-ep" class="crawl-ep">EPISODE --force</p>
               <p id="crawl-sub" class="crawl-sub">THE GREAT kubectl delete</p>
-              <p id="crawl-p1">It is a period of total production panic. An overly confident intern tried to "clean up one stuck test pod" and accidentally ran:</p>
+              <p id="crawl-p1">Friday, 4:59 PM. An overly confident intern tried to "clean up one stuck test pod" and accidentally ran:</p>
               <p class="crawl-cmd">$ kubectl delete --all --all-namespaces</p>
-              <p id="crawl-p2">In 0.4 seconds, every Pod, Deployment, Service, Ingress, and PersistentVolume vanished into the cloud void. Slack is on fire. PagerDuty is playing heavy metal.</p>
-              <p id="crawl-p3">Only <strong>GEEKO</strong>—SUSE's bravest chameleon in a tiny Rancher cowboy hat—survived inside <strong>Control Plane Plaza</strong>.</p>
-              <p id="crawl-p4">Your mission: journey across 4 Cloud Native Worlds, learn how real Kubernetes components actually work together, rescue lost relics for the <strong>etcd Museum</strong>, and rebuild the Living Architecture before Monday morning standup!</p>
+              <p id="crawl-p2">In 0.4 seconds, every Pod, Deployment, Service, and Ingress vanished. Broken containers leaked toxic dependencies on the Worker Nodes, Friday traffic hijacked the Control Plane subway, and the external highway fell into 502 chaos.</p>
+              <p id="crawl-p3">Only <strong>GEEKO</strong>—and his wrench-wielding partner <strong>Mechanic Geeko</strong>—survived on the walkways of <strong>Control Plane Plaza</strong>.</p>
+              <p id="crawl-p4">Your continuous mission before Monday standup: (1) rescue the Worker Node Pods in <strong>Pod Springs</strong>, (2) scale &amp; upgrade them to <code>app:v2</code> in the <strong>Subway of Replicas</strong>, and (3) hop in the Cabriolet on <strong>Ingress 3000</strong> to wire ClusterIP, Ingress routes, and heal the 502 Edge Proxy!</p>
             </div>
           </div>
         </div>
@@ -119,7 +119,7 @@
       </main>
 
       <footer class="hub-footer">
-        <span id="footer-controls-text">A/D or Arrows = Move | Space/W/Up = Jump | F/Shift = +32Mi Bolt | E = Interact | M = Cluster Map | Esc = Plaza</span>
+        <span id="footer-controls-text">WASD / Arrows = Move | Space = Jump | F / Shift = Shoot (+32Mi) | E = Interact | M = Map | Esc = Plaza</span>
         <div class="footer-actions">
           <button id="btn-demo-mode" class="btn-link">Demo Mode: Unlock All</button>
         </div>
@@ -147,15 +147,15 @@
             <span class="world-state" id="state-pod-springs">OFFLINE</span>
           </button>
           <button class="world-card" data-world="deployment-speedway">
-            <img src="assets/levels/bg_world2_deployment_speedway.png" alt="Deployment Speedway" class="world-thumb" />
+            <img src="assets/levels/bg_world2_deployment_speedway.png?v=train1" alt="Subway of Replicas" class="world-thumb" />
             <span class="world-num">WORLD 2</span>
-            <strong>Deployment Speedway</strong>
+            <strong>Subway of Replicas</strong>
             <span class="world-state" id="state-deployment-speedway">OFFLINE</span>
           </button>
           <button class="world-card" data-world="ingress-highway">
-            <img src="assets/levels/bg_world3_ingress_highway.png" alt="Ingress Highway" class="world-thumb" />
+            <img src="assets/levels/tg_horizon_sky.png?v=tg3k1" alt="Ingress 3000" class="world-thumb" />
             <span class="world-num">WORLD 3</span>
-            <strong>Ingress Highway</strong>
+            <strong>Ingress 3000</strong>
             <span class="world-state" id="state-ingress-highway">OFFLINE</span>
           </button>
           <button class="world-card" data-world="persistent-caverns">
@@ -318,14 +318,27 @@
       </div>
     </div>
 
-    <!-- REAL-WORLD KUBERNETES YAML DIFF MODAL (OOMKilled / CrashLoopBackOff) -->
+    <!-- REAL-WORLD KUBERNETES MODAL (STORY + K8S CONCEPT + WHAT TO DO + DIAGRAM + YAML) -->
     <div id="yaml-modal" class="modal hidden">
       <div class="modal-card yaml-modal-card">
         <div class="modal-head">
           <h2 id="yaml-title">OOMKilled (Exit Code 137)</h2>
           <span id="yaml-badge" class="badge-suse">REAL K8S FIX</span>
         </div>
-        <p id="yaml-explain" class="yaml-explain"></p>
+        <div class="yaml-sections">
+          <div class="yaml-box story">
+            <div id="yaml-label-story" class="briefing-label">THE STORY</div>
+            <p id="yaml-story"></p>
+          </div>
+          <div class="yaml-box k8s">
+            <div id="yaml-label-k8s" class="briefing-label">KUBERNETES CONCEPT</div>
+            <p id="yaml-k8s"></p>
+          </div>
+          <div class="yaml-box action">
+            <div id="yaml-label-action" class="briefing-label">WHAT TO DO</div>
+            <p id="yaml-action"></p>
+          </div>
+        </div>
         <div id="yaml-pod-diagram" class="pod-diagram hidden">
           <div class="pd-title" id="yaml-pd-title">HOW IT FITS INSIDE A POD</div>
           <div class="pd-layout">
@@ -380,6 +393,133 @@
             </div>
           </div>
         </div>
+        <div id="yaml-deploy-diagram" class="pod-diagram hidden">
+          <div class="pd-title" id="yaml-dd-title">HOW DEPLOYMENT + REPLICASET RECONCILE PODS</div>
+          <div class="pd-layout">
+            <div class="pd-service dd-desired">
+              <span class="pd-tag blue">Deployment</span>
+              <strong>subway-web</strong>
+              <small id="yaml-dd-deploy-sub">Desired: replicas: 3</small>
+              <span class="pd-chip">RollingUpdate</span>
+            </div>
+            <div class="pd-arrow">&rarr;</div>
+            <div class="pd-node dd-rs">
+              <div class="pd-node-head">
+                <span class="pd-tag slate">ReplicaSet</span>
+                <span class="pd-chip">ready 3/3</span>
+                <span class="pd-chip" id="yaml-dd-heal">self-heal</span>
+              </div>
+              <small id="yaml-dd-rs-sub" class="dd-sub">Watches desired count. If a Pod dies, launches a new one.</small>
+              <div class="dd-pods">
+                <div class="dd-pod">
+                  <img src="assets/characters/pod_healthy.png" alt="Pod" class="pd-mini-icon" />
+                  <div><strong>Pod #1</strong><small>app:v1 / v2</small></div>
+                  <span class="dd-pill ok" id="yaml-dd-run-1">Running</span>
+                </div>
+                <div class="dd-pod">
+                  <img src="assets/characters/pod_healthy.png" alt="Pod" class="pd-mini-icon" />
+                  <div><strong>Pod #2</strong><small>app:v1 / v2</small></div>
+                  <span class="dd-pill ok" id="yaml-dd-run-2">Running</span>
+                </div>
+                <div class="dd-pod rolling">
+                  <img src="assets/characters/pod_applying.png" alt="Pod" class="pd-mini-icon" />
+                  <div><strong>Pod #3</strong><small id="yaml-dd-selfheal">Self-Healing</small></div>
+                  <span class="dd-pill roll" id="yaml-dd-synced">Synced</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div id="yaml-ingress-diagram" class="pod-diagram hidden">
+          <div class="pd-title" id="ing-diag-title">KUBERNETES NETWORKING: INGRESS &rarr; SERVICE &rarr; EPHEMERAL PODS</div>
+          <div class="ing-pipeline">
+            <div class="ing-box ing-client">
+              <span class="pd-tag slate" id="ing-client-tag">Client</span>
+              <strong id="ing-client-title">HTTPS Request</strong>
+              <small>GET /api or /web</small>
+            </div>
+            <div class="pd-arrow">&rarr;</div>
+            <div class="ing-box ing-edge">
+              <span class="pd-tag blue">Ingress (L7)</span>
+              <strong>highway-ingress</strong>
+              <small>TLS 443 + /api, /web</small>
+            </div>
+            <div class="pd-arrow">&rarr;</div>
+            <div class="ing-box ing-svc">
+              <span class="pd-tag green">Service (ClusterIP)</span>
+              <strong>10.96.4.12 (DNS)</strong>
+              <small id="ing-svc-sub">kube-proxy load-balances</small>
+            </div>
+            <div class="pd-arrow">&rarr;</div>
+            <div class="ing-box ing-pods">
+              <span class="pd-tag slate" id="ing-pods-tag">Moving Pods</span>
+              <strong>10.244.1.4 / .9 / 2.7</strong>
+              <small id="ing-pods-sub">IPs change on restart</small>
+            </div>
+          </div>
+          <div class="ing-boss-row">
+            <span class="ing-bug" id="ing-boss-desc"><strong>Boss (502 Bad Gateway):</strong> Misconfigured Edge Proxy blocking backend traffic!</span>
+            <div class="ing-fixes">
+              <span class="pd-chip" id="ing-fix-1">1. Fix Port 80&rarr;8080</span>
+              <span class="pd-chip" id="ing-fix-2">2. Renew TLS 443 Cert</span>
+              <span class="pd-chip" id="ing-fix-3">3. Flush Corrupt Route</span>
+            </div>
+          </div>
+        </div>
+        <div id="yaml-storage-diagram" class="pod-diagram hidden">
+          <div class="pd-title" id="stor-diag-title">PERSISTENT STORAGE, SECRETS &amp; ETCD</div>
+          <div class="ing-pipeline">
+            <div class="ing-box stor-pod">
+              <span class="pd-tag slate" id="stor-pod-tag">Ephemeral Pod</span>
+              <strong id="stor-pod-title">Pod Restarts</strong>
+              <small id="stor-pod-sub">emptyDir wipes on crash!</small>
+            </div>
+            <div class="pd-arrow">&rarr;</div>
+            <div class="ing-box stor-pv">
+              <span class="pd-tag green">PersistentVolume</span>
+              <strong id="stor-pv-title">PV Chest (PVC)</strong>
+              <small id="stor-pv-sub">Data survives crashes</small>
+            </div>
+            <div class="pd-arrow">+</div>
+            <div class="ing-box stor-sec">
+              <span class="pd-tag blue">Secret</span>
+              <strong id="stor-sec-title">Encrypted Key</strong>
+              <small id="stor-sec-sub">Disables laser gate</small>
+            </div>
+            <div class="pd-arrow">&rarr;</div>
+            <div class="ing-box stor-etcd">
+              <span class="pd-tag green">etcd</span>
+              <strong id="stor-etcd-title">Cluster Memory</strong>
+              <small id="stor-etcd-sub">Stores all state</small>
+            </div>
+          </div>
+        </div>
+        <div id="yaml-rancher-diagram" class="pod-diagram hidden">
+          <div class="pd-title" id="ran-diag-title">RANCHER MULTI-CLUSTER FLEET &amp; HPA AUTO-SCALING</div>
+          <div class="ing-pipeline">
+            <div class="ing-box">
+              <span class="pd-tag blue">Rancher</span>
+              <strong id="ran-mgr-title">Fleet Control</strong>
+              <small id="ran-mgr-sub">Manages all 3 clusters</small>
+            </div>
+            <div class="pd-arrow">&rarr;</div>
+            <div class="ing-box">
+              <span class="pd-tag slate">On-Prem</span>
+              <strong>RKE2 Datacenter</strong>
+              <small id="ran-hpa-1">HPA 1 &rarr; 5 Pods</small>
+            </div>
+            <div class="ing-box">
+              <span class="pd-tag slate">Cloud AWS</span>
+              <strong>EKS Cluster</strong>
+              <small id="ran-hpa-2">HPA 1 &rarr; 5 Pods</small>
+            </div>
+            <div class="ing-box">
+              <span class="pd-tag slate">Edge IoT</span>
+              <strong>K3s Nodes</strong>
+              <small id="ran-hpa-3">HPA 1 &rarr; 5 Pods</small>
+            </div>
+          </div>
+        </div>
         <pre id="yaml-diff" class="yaml-diff"></pre>
         <div id="yaml-cmd" class="yaml-cmd"></div>
         <button id="btn-close-yaml" class="btn btn-green btn-lg">Got it! [Enter]</button>
@@ -409,6 +549,6 @@
     </div>
   </div>
 
-  <script type="module" src="main.js"></script>
+  <script type="module" src="main.js?v=story7"></script>
 </body>
 </html>

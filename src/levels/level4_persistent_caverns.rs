@@ -9,6 +9,7 @@ pub fn build() -> LevelData {
         subtitle: "World 4 — PersistentVolumes, Secrets & etcd".to_string(),
         theme: "persistent-caverns".to_string(),
         is_top_down: false,
+        is_belt_scroller: false,
         width: 3240.0,
         height: 540.0,
         spawn: Vec2::new(60.0, 400.0),
@@ -85,6 +86,26 @@ pub fn build() -> LevelData {
             },
         ],
         interactables: vec![
+            Interactable {
+                id: 401,
+                rect: Rect::new(45.0, 0.0, 56.0, 540.0),
+                kind: InteractableKind::CrashLoopBriefingTrigger {
+                    modal_kind: "caverns_pv".to_string(),
+                },
+                active: true,
+                triggered: false,
+                timer: 0.0,
+            },
+            Interactable {
+                id: 402,
+                rect: Rect::new(1395.0, 0.0, 36.0, 540.0),
+                kind: InteractableKind::CrashLoopBriefingTrigger {
+                    modal_kind: "caverns_secret".to_string(),
+                },
+                active: true,
+                triggered: false,
+                timer: 0.0,
+            },
             Interactable {
                 id: 101,
                 rect: Rect::new(280.0, 355.0, 30.0, 30.0),
@@ -228,8 +249,8 @@ pub fn build() -> LevelData {
                 id: 12,
                 rect: Rect::new(3040.0, 374.0, 44.0, 44.0),
                 kind: InteractableKind::GoalCore {
-                    title: "Storage & etcd Restored!".to_string(),
-                    takeaway: "Containers lose their data when they die. Persistent Volumes keep data safe outside the Pod, and etcd stores the entire cluster's memory!".to_string(),
+                    title: "Act IV Complete: Storage & etcd Memory Restored!".to_string(),
+                    takeaway: "PersistentVolumes keep data safe outside ephemeral Pods, Secrets protect credentials, and etcd holds the cluster's state. All 4 Worlds are restored—head to the Center Portal for the Rancher Frontier Finale!".to_string(),
                 },
                 active: true,
                 triggered: false,
@@ -244,6 +265,8 @@ pub fn build() -> LevelData {
         rolling_wave_x: None,
         rolling_done: false,
         pv_keys_stored: [false, false],
+        ambush_bounds: None,
+        go_banner_timer: 0.0,
         boss: None,
     }
 }

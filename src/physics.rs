@@ -10,57 +10,20 @@ const AIR_ACCEL: f64 = 1650.0;
 const GROUND_FRICTION: f64 = 1950.0;
 const MAX_RUN_SPEED: f64 = 265.0;
 const MECH_RUN_SPEED: f64 = 325.0;
-const ROCKET_FLY_SPEED: f64 = 270.0;
-const ROCKET_FLY_ACCEL: f64 = 3600.0;
-/// Seconds of thrust in a full tank, and seconds to refill from empty once Jump is released.
-pub const GAS_BURN_SECS: f64 = 3.0;
-pub const GAS_REFILL_SECS: f64 = 2.8;
-
-/// Burn gas while Jump is held. Refill only after Jump is released.
-/// Returns `(gas, flight)`. An empty tank does not refill until Jump is let go.
-pub fn tick_gas(gas: f64, jump_held: bool, dt: f64) -> (f64, bool) {
-    if jump_held && gas > 0.0 {
-        let next = (gas - dt / GAS_BURN_SECS).max(0.0);
-        (next, next > 0.0)
-    } else if !jump_held {
-        ((gas + dt / GAS_REFILL_SECS).min(1.0), false)
-    } else {
-        (gas, false)
-    }
-}
 const JUMP_VEL: f64 = -545.0;
 const MECH_JUMP_VEL: f64 = -635.0;
 const SPRING_VEL: f64 = -760.0;
 const COYOTE_TIME: f64 = 0.100;
 
-/// Height of the walk-through door at the bottom of the deploy gate.
-pub const DEPLOY_DOOR_H: f64 = 110.0;
-/// How long the door takes to slide open after the key is used.
-pub const DEPLOY_DOOR_SECS: f64 = 0.55;
-
-/// 0 while the deploy gate is locked, 1 when the door has finished opening.
-pub fn deploy_door_open(triggered: bool, timer: f64) -> f64 {
-    if !triggered {
-        0.0
-    } else {
-        (timer / DEPLOY_DOOR_SECS).clamp(0.0, 1.0)
-    }
-}
-
 pub fn collect_dynamic_solids(level: &LevelData) -> Vec<Rect> {
     let mut rects = Vec::new();
     for item in &level.interactables {
         match &item.kind {
-            InteractableKind::ReplicaGate => {
-                if item.active {
-                    let gap = DEPLOY_DOOR_H * deploy_door_open(item.triggered, item.timer);
-                    let h = (item.rect.h - gap).max(0.0);
-                    if h > 1.0 {
-                        rects.push(Rect::new(item.rect.x, item.rect.y, item.rect.w, h));
-                    }
-                }
-            }
             InteractableKind::KubeletGate
+            | InteractableKind::ReplicaGate
+            | InteractableKind::AmbushGate { .. }
+            | InteractableKind::CoreGate
+            | InteractableKind::SmashCrate { .. }
             | InteractableKind::LaserWall
             | InteractableKind::EtcdVaultGate => {
                 if item.active {
@@ -143,35 +106,21 @@ pub fn step_player(
     }
 
     let was_grounded = player.grounded;
-
+    let move_dir = (if input.right() { 1.0 } else { 0.0 }) - (if input.left() { 1.0 } else { 0.0 });
     // Horizontal acceleration
     let max_speed = if player.in_mech {
         MECH_RUN_SPEED
-    } else if player.rocket_flight {
-        ROCKET_FLY_SPEED
     } else {
         MAX_RUN_SPEED
     };
-    let accel = if player.rocket_flight {
-        ROCKET_FLY_ACCEL
-    } else if player.grounded {
-        MOVE_ACCEL
-    } else {
-        AIR_ACCEL
-    };
-    let move_dir = (if input.right() { 1.0 } else { 0.0 }) - (if input.left() { 1.0 } else { 0.0 });
+    let accel = if player.grounded { MOVE_ACCEL } else { AIR_ACCEL };
 
     if move_dir != 0.0 {
         player.facing = move_dir;
         player.vel.x += move_dir * accel * dt;
         player.vel.x = player.vel.x.clamp(-max_speed, max_speed);
-    } else if player.grounded || player.rocket_flight {
-        // Rocket flight brakes hard when you let go, so Geeko can stop over the crate.
-        let drop = if player.rocket_flight {
-            1400.0 * dt
-        } else {
-            GROUND_FRICTION * dt
-        };
+    } else if player.grounded {
+        let drop = GROUND_FRICTION * dt;
         if player.vel.x.abs() <= drop {
             player.vel.x = 0.0;
         } else {
@@ -197,6 +146,7 @@ pub fn step_player(
                     TileKind::Conveyor(spd) => surface_push = spd,
                     TileKind::SpeedPad(spd) => {
                         surface_push = spd;
+                        player.vel.x = player.vel.x.max(spd);
                     }
                     _ => {}
                 }
@@ -235,38 +185,21 @@ pub fn step_player(
     }
 
     // Variable jump height
-    if input.jump_just_released() && player.vel.y < -155.0 && !player.rocket_flight {
+    if input.jump_just_released() && player.vel.y < -155.0 {
         player.vel.y *= 0.52;
     }
 
-    // Hold Jump while the tank has gas. Releasing Jump drops Geeko and lets GAS refill.
-    let flying = player.has_rocket && player.rocket_flight && input.jump_held();
-    if flying {
-        player.vel.y = (player.vel.y - 980.0 * dt).max(-200.0);
-        player.grounded = false;
-        player.coyote_timer = 0.0;
-        spawn_particles(
-            particles,
-            Vec2::new(
-                player.pos.x + player.size.x * 0.35,
-                player.pos.y + player.size.y,
-            ),
-            "#FB923C",
-            1,
-            40.0,
-        );
-    } else {
-        player.vel.y = (player.vel.y + GRAVITY * dt).min(MAX_FALL_SPEED);
-    }
+    player.vel.y = (player.vel.y + GRAVITY * dt).min(MAX_FALL_SPEED);
 
     let dynamic_solids = collect_dynamic_solids(level);
+    let (clamp_min_x, clamp_max_x) = match level.ambush_bounds {
+        Some((min_x, max_x)) => (min_x, (max_x - player.size.x).max(min_x)),
+        None => (0.0, (level.width - player.size.x).max(0.0)),
+    };
 
     // Move & collide X
     player.pos.x += (player.vel.x + surface_push) * dt;
-    player.pos.x = player
-        .pos
-        .x
-        .clamp(0.0, (level.width - player.size.x).max(0.0));
+    player.pos.x = player.pos.x.clamp(clamp_min_x, clamp_max_x);
     let mut p_rect = player.rect();
 
     for tile in &level.tiles {
@@ -428,6 +361,131 @@ pub fn step_player_topdown(player: &mut Player, level: &LevelData, input: &Input
     }
 }
 
+pub const BELT_MIN_Y: f64 = 278.0;
+pub const BELT_MAX_Y: f64 = 496.0;
+
+pub fn step_player_belt_scroller(
+    player: &mut Player,
+    level: &LevelData,
+    input: &InputState,
+    audio: &mut AudioSynth,
+    particles: &mut Vec<Particle>,
+) {
+    let dt = FIXED_DT;
+    player.anim_time += dt;
+    if player.invuln_timer > 0.0 {
+        player.invuln_timer = (player.invuln_timer - dt).max(0.0);
+    }
+
+    let mut dx: f64 =
+        (if input.right() { 1.0 } else { 0.0 }) - (if input.left() { 1.0 } else { 0.0 });
+    let mut dy: f64 = (if input.down() { 1.0 } else { 0.0 }) - (if input.up() { 1.0 } else { 0.0 });
+    let len = (dx * dx + dy * dy).sqrt();
+    if len > 0.0 {
+        dx /= len;
+        dy /= len;
+    }
+
+    let speed_x = 285.0;
+    let speed_y = 205.0;
+    player.vel.x = dx * speed_x;
+    player.vel.y = dy * speed_y;
+    if dx.abs() > 0.05 {
+        player.facing = dx.signum();
+    }
+
+    // Spacebar jumps vertically above the subway aisle floor (Final Fight Z-axis)
+    if input.space_just_pressed() && player.jump_z <= 0.0 {
+        player.vel_z = 520.0;
+        audio.play(Sfx::Jump);
+        spawn_particles(
+            particles,
+            Vec2::new(
+                player.pos.x + player.size.x * 0.5,
+                player.pos.y + player.size.y,
+            ),
+            "#E2E8F0",
+            5,
+            85.0,
+        );
+    }
+    if player.jump_z > 0.0 || player.vel_z > 0.0 {
+        player.jump_z += player.vel_z * dt;
+        player.vel_z -= GRAVITY * dt;
+        if player.jump_z <= 0.0 {
+            player.jump_z = 0.0;
+            player.vel_z = 0.0;
+            spawn_particles(
+                particles,
+                Vec2::new(
+                    player.pos.x + player.size.x * 0.5,
+                    player.pos.y + player.size.y,
+                ),
+                "#CBD5E1",
+                4,
+                60.0,
+            );
+        }
+    }
+    player.grounded = player.jump_z <= 0.0;
+
+    let dynamic_solids = collect_dynamic_solids(level);
+    let (clamp_min_x, clamp_max_x) = match level.ambush_bounds {
+        Some((min_x, max_x)) => (min_x, (max_x - player.size.x).max(min_x)),
+        None => (0.0, (level.width - player.size.x).max(0.0)),
+    };
+
+    // Move X + collide against train walls & gates/crates
+    player.pos.x = (player.pos.x + player.vel.x * dt).clamp(clamp_min_x, clamp_max_x);
+    let mut p_rect = player.rect();
+    for tile in &level.tiles {
+        if tile.is_solid_collision() && p_rect.intersects(&tile.rect) {
+            if player.vel.x > 0.0 {
+                player.pos.x = tile.rect.x - player.size.x;
+            } else if player.vel.x < 0.0 {
+                player.pos.x = tile.rect.x + tile.rect.w;
+            }
+            p_rect = player.rect();
+        }
+    }
+    for rect in &dynamic_solids {
+        if p_rect.intersects(rect) {
+            if player.vel.x > 0.0 {
+                player.pos.x = rect.x - player.size.x;
+            } else if player.vel.x < 0.0 {
+                player.pos.x = rect.x + rect.w;
+            }
+            p_rect = player.rect();
+        }
+    }
+
+    // Move Y (belt-scroller depth lane inside train aisle)
+    player.pos.y = (player.pos.y + player.vel.y * dt).clamp(BELT_MIN_Y, BELT_MAX_Y);
+    let mut p_rect = player.rect();
+    for tile in &level.tiles {
+        if tile.is_solid_collision() && p_rect.intersects(&tile.rect) {
+            if player.vel.y > 0.0 {
+                player.pos.y = tile.rect.y - player.size.y;
+            } else if player.vel.y < 0.0 {
+                player.pos.y = tile.rect.y + tile.rect.h;
+            }
+            p_rect = player.rect();
+        }
+    }
+    for rect in &dynamic_solids {
+        if p_rect.intersects(rect) {
+            if player.vel.y > 0.0 {
+                player.pos.y = rect.y - player.size.y;
+            } else if player.vel.y < 0.0 {
+                player.pos.y = rect.y + rect.h;
+            }
+            p_rect = player.rect();
+        }
+    }
+
+    record_history(player);
+}
+
 fn record_history(player: &mut Player) {
     player.history.push((player.pos, player.facing));
     if player.history.len() > 96 {
@@ -470,6 +528,7 @@ mod tests {
             subtitle: "t".into(),
             theme: "t".into(),
             is_top_down: false,
+            is_belt_scroller: false,
             width: 800.0,
             height: 540.0,
             spawn: Vec2::new(0.0, 0.0),
@@ -481,122 +540,45 @@ mod tests {
             rolling_wave_x: None,
             rolling_done: false,
             pv_keys_stored: [false, false],
+            ambush_bounds: None,
+            go_banner_timer: 0.0,
             boss: None,
         }
     }
 
     #[test]
-    fn cape_climbs_only_while_flight_is_armed() {
-        let level = arena();
+    fn belt_scroller_moves_up_down_and_jumps_z() {
+        let mut level = arena();
+        level.is_belt_scroller = true;
+        level.tiles.clear();
         let mut audio = AudioSynth::new();
         let mut particles = Vec::new();
 
-        let mut flying = Player::new(Vec2::new(40.0, 200.0));
-        flying.has_rocket = true;
-        flying.rocket_flight = true;
-        flying.gas = 1.0;
-        let mut held = InputState::new();
-        held.on_key_down("Space");
-        step_player(&mut flying, &level, &mut held, &mut audio, &mut particles);
-        assert!(
-            flying.vel.y < 0.0,
-            "a fueled rocket should climb, vel {}",
-            flying.vel.y
-        );
-
-        let mut grounded_cape = Player::new(Vec2::new(40.0, 200.0));
-        grounded_cape.has_rocket = true;
-        grounded_cape.rocket_flight = false;
-        let mut held = InputState::new();
-        held.on_key_down("Space");
-        step_player(
-            &mut grounded_cape,
-            &level,
-            &mut held,
-            &mut audio,
-            &mut particles,
-        );
-        assert!(
-            grounded_cape.vel.y > 0.0,
-            "an empty tank should fall, vel {}",
-            grounded_cape.vel.y
-        );
+        let mut p = Player::new(Vec2::new(100.0, 380.0));
+        let mut input = InputState::new();
+        input.on_key_down("KeyW");
+        input.on_key_down("Space");
+        step_player_belt_scroller(&mut p, &level, &input, &mut audio, &mut particles);
+        assert!(p.pos.y < 380.0, "W moves up the subway aisle");
+        assert!(p.jump_z > 0.0, "Space launches vertically into jump_z");
     }
 
     #[test]
-    fn cape_flight_is_faster_than_a_run() {
-        let level = arena();
+    fn ambush_bounds_clamp_player_inside_arena() {
+        let mut level = arena();
+        level.ambush_bounds = Some((200.0, 420.0));
         let mut audio = AudioSynth::new();
         let mut particles = Vec::new();
 
-        let mut flying = Player::new(Vec2::new(40.0, 200.0));
-        flying.has_rocket = true;
-        flying.rocket_flight = true;
-        flying.gas = 1.0;
-        let mut held = InputState::new();
-        held.on_key_down("KeyD");
-        for _ in 0..40 {
-            step_player(&mut flying, &level, &mut held, &mut audio, &mut particles);
-            held.end_frame();
+        let mut p = Player::new(Vec2::new(400.0, 460.0));
+        p.grounded = true;
+        let mut input = InputState::new();
+        input.on_key_down("KeyD");
+        for _ in 0..10 {
+            step_player(&mut p, &level, &mut input, &mut audio, &mut particles);
+            input.end_frame();
         }
-        assert!(
-            flying.vel.x > 265.0 && flying.vel.x <= 270.0,
-            "rocket flight should edge past a run without sailing over the crate, vel.x {}",
-            flying.vel.x
-        );
-
-        let mut running = Player::new(Vec2::new(40.0, 200.0));
-        running.grounded = true;
-        let mut held = InputState::new();
-        held.on_key_down("KeyD");
-        for _ in 0..40 {
-            step_player(&mut running, &level, &mut held, &mut audio, &mut particles);
-            held.end_frame();
-        }
-        assert!(
-            running.vel.x <= 265.0,
-            "a normal run stays at the run cap, vel.x {}",
-            running.vel.x
-        );
-
-        held.on_key_up("KeyD");
-        for _ in 0..20 {
-            step_player(&mut flying, &level, &mut held, &mut audio, &mut particles);
-            held.end_frame();
-        }
-        assert!(
-            flying.vel.x < 40.0,
-            "letting go of the direction should stop the rocket over the crate, vel.x {}",
-            flying.vel.x
-        );
-    }
-
-    #[test]
-    fn gas_refills_after_jump_is_released() {
-        let dt = FIXED_DT;
-        let mut gas = 1.0;
-        let mut flying = true;
-        for _ in 0..(GAS_BURN_SECS / dt) as i32 + 3 {
-            let (next, flight) = tick_gas(gas, true, dt);
-            gas = next;
-            flying = flight;
-        }
-        assert!(gas <= 0.0, "a full tank burns out, gas {gas}");
-        assert!(!flying);
-
-        let (stuck, flight) = tick_gas(0.0, true, dt);
-        assert_eq!(stuck, 0.0, "holding Jump on empty does not refill");
-        assert!(!flight);
-
-        gas = 0.0;
-        for _ in 0..(GAS_REFILL_SECS / dt) as i32 + 3 {
-            let (next, flight) = tick_gas(gas, false, dt);
-            gas = next;
-            assert!(!flight);
-        }
-        assert!(
-            (gas - 1.0).abs() < 0.02,
-            "releasing Jump refills the tank, gas {gas}"
-        );
+        assert!(p.pos.x <= 420.0 - p.size.x + 1e-6);
+        assert!(p.pos.x >= 200.0);
     }
 }

@@ -1,6 +1,6 @@
 /// Runtime state for the World 2 Deployment crate.
-/// The player fills three bays. Once the crate is full, the middle Pod is
-/// deleted and the ReplicaSet puts it back. Slotted Pods stay slotted across death.
+/// The player fills three bays. A full Deployment stays full. A later rollout
+/// flips those Pods from app:v1 to app:v2 one at a time. Slotted Pods stay slotted across death.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeployPhase {
     Filling,
@@ -18,6 +18,12 @@ pub struct DeploymentCrate {
     pub bolt_pending: bool,
     /// After a death, hold the heal beat until Geeko is back at the crate.
     pub wait_near: bool,
+    /// The app:v2 image is in the template slot.
+    pub template_set: bool,
+    /// The rollout button was pressed and Pods are still flipping.
+    pub rolling: bool,
+    /// How many docked Pods have flipped to app:v2.
+    pub roll_index: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +55,9 @@ impl DeploymentCrate {
             timer: 0.0,
             bolt_pending: false,
             wait_near: false,
+            template_set: false,
+            rolling: false,
+            roll_index: 0,
         }
     }
 
@@ -110,11 +119,9 @@ impl DeploymentCrate {
             DeployPhase::Sealing => {
                 self.timer -= dt;
                 if self.timer <= 0.0 {
-                    self.filled[1] = false;
-                    self.phase = DeployPhase::Draining;
-                    self.timer = DRAIN_SECS;
-                    self.bolt_pending = true;
-                    ev.just_draining = true;
+                    self.phase = DeployPhase::Healed;
+                    self.timer = 0.0;
+                    ev.just_healed = true;
                 }
             }
             DeployPhase::Draining => {
@@ -159,6 +166,41 @@ impl DeploymentCrate {
             self.v2[index] = true;
         }
     }
+
+    /// Starts the one-at-a-time flip. The template must already be app:v2.
+    pub fn start_rollout(&mut self) -> bool {
+        if self.phase != DeployPhase::Healed
+            || !self.template_set
+            || self.rolling
+            || self.roll_index > 0
+        {
+            return false;
+        }
+        self.rolling = true;
+        self.timer = 0.7;
+        true
+    }
+
+    /// Advances the rollout. Returns the new app:v2 count when a Pod flips.
+    pub fn tick_rollout(&mut self, dt: f64) -> Option<u8> {
+        if !self.rolling {
+            return None;
+        }
+        self.timer -= dt;
+        if self.timer > 0.0 {
+            return None;
+        }
+        if (self.roll_index as usize) < 3 {
+            self.mark_v2(self.roll_index as usize);
+            self.roll_index += 1;
+        }
+        if self.roll_index >= 3 {
+            self.rolling = false;
+            return Some(3);
+        }
+        self.timer = 0.7;
+        Some(self.roll_index)
+    }
 }
 
 #[cfg(test)]
@@ -166,79 +208,44 @@ mod tests {
     use super::*;
 
     #[test]
-    fn third_pod_seals_then_self_heals_the_middle_bay() {
+    fn third_pod_seals_and_the_deployment_stays_full() {
         let mut crate_ = DeploymentCrate::new();
         assert_eq!(crate_.try_slot(0), SlotResult::Placed);
         assert_eq!(crate_.try_slot(2), SlotResult::Placed);
-        assert_eq!(crate_.count(), 2);
         assert_eq!(crate_.try_slot(1), SlotResult::Sealed);
         assert_eq!(crate_.phase, DeployPhase::Sealing);
         assert_eq!(crate_.count(), 3);
-        assert!(!crate_.can_carry());
 
-        let entered = crate_.tick_near(0.7, true);
-        assert!(entered.just_draining);
-        assert_eq!(crate_.phase, DeployPhase::Draining);
-        assert!(!crate_.filled[1]);
-        assert!(crate_.filled[0] && crate_.filled[2]);
-        assert_eq!(crate_.count(), 2);
-        assert_eq!(crate_.try_slot(1), SlotResult::Rejected);
-        assert!(!crate_.bay_is_hazard(1), "the bay is red before it hurts");
-
-        let early = crate_.tick_near(0.4, true);
-        assert!(
-            !early.spawn_bolt,
-            "the surge waits so Geeko can leave the pad"
-        );
-        assert!(!crate_.bay_is_hazard(1));
-        let shot = crate_.tick_near(0.55, true);
-        assert!(shot.spawn_bolt);
-        assert!(crate_.bay_is_hazard(1));
-        assert!(!crate_.tick_near(1.0 / 60.0, true).spawn_bolt);
-
-        let landed = crate_.tick_near(1.25, true);
-        assert!(landed.just_healed);
+        let done = crate_.tick_near(0.7, true);
+        assert!(done.just_healed);
+        assert!(!done.just_draining);
         assert_eq!(crate_.phase, DeployPhase::Healed);
+        assert!(crate_.filled.iter().all(|on| *on));
+        assert!(!crate_.start_rollout(), "the template is not set yet");
+        crate_.template_set = true;
+        assert!(crate_.start_rollout());
+        assert!(crate_.tick_rollout(0.69).is_none());
+        assert_eq!(crate_.tick_rollout(0.02), Some(1));
+        assert_eq!(crate_.tick_rollout(0.7), Some(2));
+        assert_eq!(crate_.tick_rollout(0.7), Some(3));
+        assert!(!crate_.rolling);
+        assert!(crate_.v2.iter().all(|on| *on));
         assert_eq!(crate_.count(), 3);
-        assert!(crate_.filled[1]);
     }
 
     #[test]
-    fn death_during_drain_replays_without_a_hand_carried_pod() {
+    fn death_during_seal_keeps_every_pod() {
         let mut crate_ = DeploymentCrate::new();
         crate_.try_slot(0);
         crate_.try_slot(1);
         crate_.try_slot(2);
-        crate_.tick_near(0.7, true);
-        assert_eq!(crate_.phase, DeployPhase::Draining);
-        crate_.tick_near(0.4, true);
+        crate_.tick_near(0.2, true);
         crate_.replay_if_healing();
-        assert_eq!(crate_.phase, DeployPhase::Draining);
-        assert!((crate_.timer - 1.25).abs() < 1e-9);
-        assert!(!crate_.filled[1]);
-        assert!(crate_.filled[0] && crate_.filled[2]);
-        assert_eq!(crate_.try_slot(1), SlotResult::Rejected);
+        assert_eq!(crate_.phase, DeployPhase::Sealing);
+        assert!(crate_.filled.iter().all(|on| *on));
         assert!(crate_.wait_near);
-        assert!(!crate_.tick_near(0.5, false).spawn_bolt);
-        assert!((crate_.timer - 1.25).abs() < 1e-9);
-        assert!(!crate_.tick_near(0.0, true).spawn_bolt);
-        assert!(crate_.tick_near(0.95, true).spawn_bolt);
-    }
-
-    #[test]
-    fn drone_waits_then_falls_during_the_drain() {
-        let mut crate_ = DeploymentCrate::new();
-        crate_.try_slot(0);
-        crate_.try_slot(1);
-        crate_.try_slot(2);
-        crate_.tick_near(0.7, true);
-        assert_eq!(crate_.drone_fall(), 0.0);
-        crate_.timer = 1.25 * 0.75;
-        assert_eq!(crate_.drone_fall(), 0.0);
-        crate_.timer = 1.25 * 0.5;
-        let mid = crate_.drone_fall();
-        assert!(mid > 0.3 && mid < 0.7, "fall was {mid}");
-        crate_.timer = 0.0;
-        assert!((crate_.drone_fall() - 1.0).abs() < 1e-9);
+        assert!(!crate_.tick_near(0.7, false).just_healed);
+        assert!(crate_.tick_near(0.7, true).just_healed);
+        assert_eq!(crate_.count(), 3);
     }
 }

@@ -30,13 +30,16 @@ impl AudioSynth {
         if self.muted {
             return;
         }
-        if self.ctx.is_none() {
-            if let Ok(ctx) = AudioContext::new() {
-                self.ctx = Some(ctx);
+        #[cfg(target_arch = "wasm32")]
+        {
+            if self.ctx.is_none() {
+                if let Ok(ctx) = AudioContext::new() {
+                    self.ctx = Some(ctx);
+                }
             }
-        }
-        if let Some(ctx) = &self.ctx {
-            let _ = ctx.resume();
+            if let Some(ctx) = &self.ctx {
+                let _ = ctx.resume();
+            }
         }
     }
 

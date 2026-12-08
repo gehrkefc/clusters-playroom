@@ -71,12 +71,6 @@ impl InputState {
         self.pressed.contains("ArrowDown") || self.pressed.contains("KeyS")
     }
 
-    pub fn jump_held(&self) -> bool {
-        self.pressed.contains("Space")
-            || self.pressed.contains("ArrowUp")
-            || self.pressed.contains("KeyW")
-    }
-
     pub fn jump_just_released(&self) -> bool {
         self.just_released.contains("Space")
             || self.just_released.contains("ArrowUp")
@@ -103,5 +97,9 @@ impl InputState {
         self.just_pressed.contains("KeyF")
             || self.just_pressed.contains("ShiftLeft")
             || self.just_pressed.contains("KeyX")
+    }
+
+    pub fn space_just_pressed(&self) -> bool {
+        self.just_pressed.contains("Space")
     }
 }

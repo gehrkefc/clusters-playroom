@@ -12,6 +12,7 @@ pub fn build() -> LevelData {
         subtitle: "Finale — Multi-Cluster Boss Encounter".to_string(),
         theme: "rancher-frontier".to_string(),
         is_top_down: false,
+        is_belt_scroller: false,
         width: 960.0,
         height: 540.0,
         spawn: Vec2::new(465.0, 350.0),
@@ -32,6 +33,16 @@ pub fn build() -> LevelData {
         ],
         enemies: vec![],
         interactables: vec![
+            Interactable {
+                id: 501,
+                rect: Rect::new(455.0, 340.0, 40.0, 70.0),
+                kind: InteractableKind::CrashLoopBriefingTrigger {
+                    modal_kind: "rancher_hpa".to_string(),
+                },
+                active: true,
+                triggered: false,
+                timer: 0.0,
+            },
             Interactable {
                 id: 1,
                 rect: Rect::new(95.0, 386.0, 50.0, 24.0),
@@ -65,6 +76,8 @@ pub fn build() -> LevelData {
         rolling_wave_x: None,
         rolling_done: false,
         pv_keys_stored: [false, false],
+        ambush_bounds: None,
+        go_banner_timer: 0.0,
         boss: Some(boss),
     }
 }

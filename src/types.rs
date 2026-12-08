@@ -130,6 +130,10 @@ pub struct Enemy {
     pub aggro: bool,
     pub lunge_timer: f64,
     pub shoot_timer: f64,
+    /// Arcade gang enemy HP (0 = uses standard K8s puzzle resolution).
+    pub combat_hp: u8,
+    pub combat_max_hp: u8,
+    pub ambush_group: Option<u8>,
 }
 
 impl Enemy {
@@ -173,6 +177,9 @@ impl Enemy {
             aggro: false,
             lunge_timer: 0.6,
             shoot_timer: 1.0,
+            combat_hp: 0,
+            combat_max_hp: 0,
+            ambush_group: None,
         }
     }
 
@@ -188,12 +195,20 @@ pub struct Projectile {
     pub size: Vec2,
     pub life: f64,
     pub active: bool,
+    pub is_v2: bool,
+    pub is_ally: bool,
 }
 
 impl Projectile {
     pub fn rect(&self) -> Rect {
         Rect::new(self.pos.x, self.pos.y, self.size.x, self.size.y)
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CrateReward {
+    HealthFood,
+    Coins(u32),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -217,14 +232,24 @@ pub enum InteractableKind {
         speed: f64,
         base_y: f64,
     },
-    #[allow(dead_code)]
     ReplicaSetPad,
-    /// One slot of the World 2 Deployment crate. Index is 0, 1, or 2.
-    DeployBay(u8),
-    #[allow(dead_code)]
     PressurePlate(u8),
     ReplicaGate,
-    RollingUpdateTrigger,
+    SmashCrate {
+        reward: CrateReward,
+    },
+    AmbushTrigger {
+        group: u8,
+        min_x: f64,
+        max_x: f64,
+    },
+    AmbushGate {
+        group: u8,
+    },
+    V2Cartridge,
+    EngineTemplateSlot,
+    BridgeAxeSwitch,
+    CoreGate,
     ShiftingPod {
         ip: String,
         base_pos: Vec2,
@@ -252,6 +277,7 @@ pub enum InteractableKind {
         title: String,
     },
     MuseumTerminal,
+    ShopTerminal,
     Checkpoint,
     Npc {
         name: String,
@@ -267,10 +293,6 @@ pub enum InteractableKind {
         name: String,
     },
     KubeCoin,
-    /// One rocket, taken once. Gas refills; running dry does not drop it.
-    Rocket,
-    /// World 2. Appears when the Deployment is healed. Carry it to the gate door.
-    DeployKey,
     GoalCore {
         title: String,
         takeaway: String,
@@ -300,6 +322,7 @@ pub struct CloneBot {
     pub alive: bool,
     pub drone_respawn_timer: f64,
     pub drone_drop_y: f64,
+    pub shoot_timer: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -318,19 +341,13 @@ pub struct Player {
     pub has_env_config: bool,
     pub carried_source_id: Option<usize>,
     pub shoot_cooldown: f64,
+    pub jump_z: f64,
+    pub vel_z: f64,
+    pub has_v2_image: bool,
+    pub v2_weapon: bool,
     pub route_badge: Option<String>,
     pub carrying_key: Option<u8>,
     pub has_secret: bool,
-    /// Enemy id of a Running Pod being carried to a Deployment bay.
-    pub carrying_pod_id: Option<usize>,
-    /// Equipped for the rest of the stage after the one pickup.
-    pub has_rocket: bool,
-    /// World 2 deploy key. Kept across death. Used on the gate door.
-    pub has_deploy_key: bool,
-    /// Hold Jump to burn gas and climb. Stays false while the tank refills.
-    pub rocket_flight: bool,
-    /// Fuel from 0 to 1. The rocket stays equipped at 0.
-    pub gas: f64,
     pub in_mech: bool,
     pub on_rail: bool,
     pub rail_end_x: f64,
@@ -339,6 +356,7 @@ pub struct Player {
     pub health: u8,
     pub max_health: u8,
     pub lives: u8,
+    pub golden_aura: bool,
     pub checkpoint: Vec2,
     pub pod_spawn: Vec2,
     pub history: Vec<(Vec2, f64)>,
@@ -361,14 +379,13 @@ impl Player {
             has_env_config: false,
             carried_source_id: None,
             shoot_cooldown: 0.0,
+            jump_z: 0.0,
+            vel_z: 0.0,
+            has_v2_image: false,
+            v2_weapon: false,
             route_badge: None,
             carrying_key: None,
             has_secret: false,
-            carrying_pod_id: None,
-            has_rocket: false,
-            has_deploy_key: false,
-            rocket_flight: false,
-            gas: 0.0,
             in_mech: false,
             on_rail: false,
             rail_end_x: 0.0,
@@ -377,6 +394,7 @@ impl Player {
             health: 100,
             max_health: 100,
             lives: 3,
+            golden_aura: false,
             checkpoint: spawn,
             pod_spawn: spawn,
             history: Vec::with_capacity(128),
@@ -407,9 +425,16 @@ pub struct BossState {
     pub attack_timer: f64,
     pub target_cluster: u8,
     pub cluster_health: [u8; 3],
+    pub cluster_pods: [u8; 3],
     pub beam_timer: f64,
     pub beam_from_x: f64,
     pub defeated: bool,
+    pub is_subway_boss: bool,
+    pub shielded_v1: bool,
+    pub min_x: f64,
+    pub max_x: f64,
+    pub vel_x: f64,
+    pub flash_timer: f64,
 }
 
 impl Default for BossState {
@@ -422,9 +447,16 @@ impl Default for BossState {
             attack_timer: 1.6,
             target_cluster: 1,
             cluster_health: [100, 100, 100],
+            cluster_pods: [1, 1, 1],
             beam_timer: 0.0,
             beam_from_x: CANVAS_W * 0.5,
             defeated: false,
+            is_subway_boss: false,
+            shielded_v1: false,
+            min_x: 0.0,
+            max_x: CANVAS_W,
+            vel_x: 130.0,
+            flash_timer: 0.0,
         }
     }
 }
@@ -436,6 +468,7 @@ pub struct LevelData {
     pub subtitle: String,
     pub theme: String,
     pub is_top_down: bool,
+    pub is_belt_scroller: bool,
     pub width: f64,
     pub height: f64,
     pub spawn: Vec2,
@@ -447,6 +480,8 @@ pub struct LevelData {
     pub rolling_wave_x: Option<f64>,
     pub rolling_done: bool,
     pub pv_keys_stored: [bool; 2],
+    pub ambush_bounds: Option<(f64, f64)>,
+    pub go_banner_timer: f64,
     pub boss: Option<BossState>,
 }
 
@@ -477,6 +512,7 @@ pub struct FrameEvent {
     pub is_victory: bool,
     pub enter_level: Option<String>,
     pub open_museum: bool,
+    pub open_shop: bool,
     pub yaml_modal: Option<String>,
     pub secret_found: Option<String>,
 }
