@@ -6,6 +6,8 @@
 
 **An interactive 2D/2.5D/Pseudo-3D Kubernetes & Rancher educational arcade game built in Rust + WebAssembly.**
 
+**Play Live:** https://gehrkefc.github.io/clusters-playroom/
+
 [![Play on GitHub Pages](https://img.shields.io/badge/Play%20Now-GitHub%20Pages-30BA78?style=for-the-badge&logo=github)](https://gehrkefc.github.io/clusters-playroom/)
 ![Rust + WebAssembly](https://img.shields.io/badge/Rust-WebAssembly-0075A8?style=for-the-badge&logo=rust)
 ![Languages](https://img.shields.io/badge/i18n-EN%20%7C%20PT%20%7C%20FR%20%7C%20ES%20%7C%20DE%20%7C%20HI-F59E0B?style=for-the-badge)
